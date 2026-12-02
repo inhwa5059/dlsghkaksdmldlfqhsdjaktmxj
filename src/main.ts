@@ -23,6 +23,12 @@ const delays: Record<Mark, number> = { again: 10 * 60_000, hard: 10 * 60_000, go
 const root = document.querySelector<HTMLDivElement>('#app')!
 
 root.innerHTML = `
+  <section id="opening" class="opening" aria-label="天野愛와 이인화의 JLPT 시작 화면">
+    <div class="opening-content">
+      <img class="opening-icon" src="${import.meta.env.BASE_URL}img/ai.jpg" alt="天野愛 일러스트" />
+      <h1>天野愛와 이인화의 JLPT</h1>
+    </div>
+  </section>
   <main class="shell">
     <header class="topbar"><a class="brand" href="./"><span class="brand-mark">日</span> 이인화의 JLPT 단어 암기장</a></header>
     <section id="home" class="home-view">
@@ -250,6 +256,7 @@ async function initialize() {
   sourceSelect.value = sources.includes(saved.source ?? '') ? saved.source! : ''
   if (sourceSelect.value) renderCategories()
   else { categorySelect.replaceChildren(new Option('출처를 먼저 선택해 주세요', '')); updateSelection() }
+  window.setTimeout(() => $('#opening').classList.add('opening-done'), 1400)
 }
 
 async function decodeData<T>(response: Response): Promise<Data<T>> {
@@ -261,6 +268,7 @@ async function decodeData<T>(response: Response): Promise<Data<T>> {
 }
 
 initialize().catch((error: unknown) => {
+  window.setTimeout(() => $('#opening').classList.add('opening-done'), 1400)
   home.hidden = false
   $('#group-count').textContent = error instanceof Error ? error.message : '데이터를 불러오지 못했습니다.'
   $('#status').textContent = error instanceof Error ? error.message : '알 수 없는 오류가 발생했습니다.'
