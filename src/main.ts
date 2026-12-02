@@ -28,7 +28,7 @@ root.innerHTML = `
   <section id="opening" class="opening" aria-label="이인화와 ${openingName}의 JLPT 시작 화면">
     <div class="opening-content">
       <img class="opening-icon" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(openingName)}.jpg" alt="${openingName} 일러스트" />
-      <h1>이인화와 "${openingName}"의 JLPT</h1>
+      <h1>이인화와${openingName}의JLPT</h1>
     </div>
   </section>
   <main class="shell">
