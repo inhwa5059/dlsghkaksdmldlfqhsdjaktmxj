@@ -12,14 +12,20 @@ type Word = {
 }
 type Data<T> = { version?: string; count?: number; items: T[] }
 type Example = { id: number; word: string; example: string; meaning: string }
-type Mark = 'again' | 'hard' | 'good' | 'perfect'
+type Mark = 'hard' | 'good' | 'perfect'
 type RecordMark = { mark: Mark; at: number }
+type ScopeKey = 'sources' | 'categories' | 'partsOfSpeech'
+type ScopeSelection = Record<ScopeKey, string[]>
+type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean }
 type QuizMode = 'meaning' | 'word' | 'listening'
 type StudyMode = 'today' | 'review' | 'weak'
 type Question = { answer: Word; options: Word[] }
 
 const MARKS_KEY = 'iinwha-jlpt.learning-marks.v1'
-const delays: Record<Mark, number> = { again: 10 * 60_000, hard: 10 * 60_000, good: 24 * 60 * 60_000, perfect: Infinity }
+const SCOPE_KEY = 'iinwha-jlpt.learning-scope.v1'
+const SETTINGS_KEY = 'iinwha-jlpt.settings.v1'
+const delays: Record<Mark, number> = { hard: 10 * 60_000, good: 24 * 60 * 60_000, perfect: Infinity }
+const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false }
 const root = document.querySelector<HTMLDivElement>('#app')!
 const openingNames = ['倉木麻衣', '天野愛', 'ベルダンディー']
 const openingName = openingNames[Math.floor(Math.random() * openingNames.length)]
@@ -37,7 +43,7 @@ root.innerHTML = `
       <div class="intro"><p class="eyebrow">JAPANESE VOCABULARY</p><h1>오늘은 어떤 공부를 해볼까요?</h1><p class="subtitle">원하는 학습을 골라 바로 시작해요.</p></div>
       <div id="home-menu">
         <div class="home-tiles" aria-label="학습 메뉴">
-          <button id="tile-today" class="home-tile tile-today" type="button"><span class="tile-icon">📖</span><span class="tile-title">오늘의 단어 학습</span><small>랜덤 단어 20개</small></button>
+          <button id="tile-today" class="home-tile tile-today" type="button"><span class="tile-icon">📖</span><span class="tile-title">오늘의 단어 학습</span><small id="today-tile-copy">랜덤 단어 20개</small></button>
           <button id="tile-quiz" class="home-tile tile-quiz" type="button"><span class="tile-icon">✦</span><span class="tile-title">퀴즈 도전</span><small>세 가지 방식으로 풀기</small></button>
           <button id="tile-review" class="home-tile tile-review" type="button"><span class="tile-icon">↻</span><span class="tile-title">복습 세션</span><small id="review-tile-copy">복습할 단어 불러오는 중</small></button>
           <button id="tile-story" class="home-tile tile-story" type="button" disabled><span class="tile-icon">✧</span><span class="tile-title">마법 이야기 만들기</span><small>준비 중</small></button>
@@ -47,7 +53,7 @@ root.innerHTML = `
       <div id="home-subview" hidden>
         <button id="subview-back" class="back-button" type="button">← 메인 메뉴</button>
         <section id="quiz-modes" class="menu-panel" hidden>
-          <p class="eyebrow">QUIZ CHALLENGE</p><h2>퀴즈 종류를 골라주세요</h2><p class="subtitle">전체 단어 중 무작위 20문제가 나와요.</p>
+          <p class="eyebrow">QUIZ CHALLENGE</p><h2>퀴즈 종류를 골라주세요</h2><p class="subtitle">선택한 학습 범위에서 무작위로 최대 20문제를 풀어요.</p>
           <div class="menu-options">
             <button id="quiz-meaning" class="menu-option" type="button"><span>あ → 가</span><strong>뜻 고르기</strong><small>일본어 단어의 뜻 찾기</small></button>
             <button id="quiz-word" class="menu-option" type="button"><span>가 → あ</span><strong>단어 고르기</strong><small>뜻에 맞는 일본어 찾기</small></button>
@@ -58,10 +64,26 @@ root.innerHTML = `
           <p class="eyebrow">REVIEW SESSION</p><h2>복습 종류를 골라주세요</h2><p class="subtitle">학습하며 표시한 단어를 다시 확인해요.</p>
           <div class="menu-options">
             <button id="review-due" class="menu-option" type="button"><span>↻</span><strong>스마트 복습</strong><small id="due-review-copy">복습 예정 단어</small></button>
-            <button id="review-weak" class="menu-option" type="button"><span>◎</span><strong>취약 단어</strong><small id="weak-review-copy">다시·어려움으로 표시한 단어</small></button>
+            <button id="review-weak" class="menu-option" type="button"><span>◎</span><strong>취약 단어</strong><small id="weak-review-copy">어려움으로 표시한 단어</small></button>
           </div>
         </section>
       </div>
+    </section>
+    <section id="scope-view" class="page-view" hidden>
+      <div class="intro"><p class="eyebrow">LEARNING SCOPE</p><h1>학습 범위</h1><p class="subtitle">선택한 출처·분류·품사의 단어만 학습과 퀴즈에 나와요.</p></div>
+      <p id="scope-summary" class="scope-summary" aria-live="polite"></p>
+      <div class="scope-groups">
+        <section class="scope-group"><div class="scope-heading"><h2>출처</h2><div><button data-scope-action="sources" data-action="all" type="button">전체</button><button data-scope-action="sources" data-action="none" type="button">해제</button></div></div><div id="scope-sources" class="scope-options"></div></section>
+        <section class="scope-group"><div class="scope-heading"><h2>분류</h2><div><button data-scope-action="categories" data-action="all" type="button">전체</button><button data-scope-action="categories" data-action="none" type="button">해제</button></div></div><div id="scope-categories" class="scope-options"></div></section>
+        <section class="scope-group"><div class="scope-heading"><h2>품사</h2><div><button data-scope-action="partsOfSpeech" data-action="all" type="button">전체</button><button data-scope-action="partsOfSpeech" data-action="none" type="button">해제</button></div></div><div id="scope-partsOfSpeech" class="scope-options"></div></section>
+      </div>
+    </section>
+    <section id="settings-view" class="page-view" hidden>
+      <div class="intro"><p class="eyebrow">SETTINGS</p><h1>설정</h1><p class="subtitle">단어 학습 방식을 조정해요.</p></div>
+      <section class="settings-group"><h2>단어 학습</h2>
+        <label class="setting-row"><span><strong>단어 자동 재생</strong><small>학습 시작과 다음 단어에서 일본어 발음을 재생해요.</small></span><input id="setting-auto-play" type="checkbox" role="switch"></label>
+        <label class="setting-row"><span><strong>예시 자동 보기</strong><small>각 단어 카드에서 예문을 자동으로 펼쳐요.</small></span><input id="setting-auto-examples" type="checkbox" role="switch"></label>
+      </section>
     </section>
     <section id="study" class="study-view" hidden>
       <button id="back-home" class="back-button" type="button">← 메인 메뉴</button>
@@ -69,11 +91,13 @@ root.innerHTML = `
       <div class="progress-row"><span id="counter" class="counter"></span><span id="group-label" class="group-label"></span></div>
       <div id="card-shell" class="card-shell"><button id="flashcard" class="flashcard" type="button" aria-expanded="false"><span class="flashcard-inner"><span class="face front"><span class="card-top"><span class="card-dot"></span><span>눌러서 발음과 뜻 보기</span><span id="importance" class="importance" hidden></span></span><span class="word-block"><span id="word" class="word"></span><span id="reading" class="reading" hidden></span></span><span class="card-meta"><span id="part-of-speech"></span></span></span><span class="face back" aria-hidden="true"><span id="back-word" class="back-word"></span><span id="back-reading" class="back-reading"></span><span id="meaning" class="meaning"></span><span id="back-pos" class="back-pos"></span><span class="back-hint">눌러서 단어 보기</span></span></span></button><section id="examples-panel" class="examples-panel" hidden><div class="examples-heading"><span>예문</span><span id="examples-count"></span></div><ol id="examples-list" class="examples-list"></ol></section></div>
       <div class="study-tools"><button id="speak" class="tool-button" type="button">◖))) 발음 듣기</button><button id="toggle-examples" class="tool-button" type="button" aria-expanded="false">☰ 예문과 해석</button></div>
-      <div class="mark-controls" aria-label="학습 결과 표시"><button class="mark-button again" data-mark="again" type="button"><b>↻</b>다시<small>10분 후</small></button><button class="mark-button hard" data-mark="hard" type="button"><b>⚡</b>어려움<small>10분 후</small></button><button class="mark-button good" data-mark="good" type="button"><b>✓</b>좋음<small>1일 후</small></button><button class="mark-button perfect" data-mark="perfect" type="button"><b>✦</b>완벽<small>다시 안 나옴</small></button></div>
+      <div class="mark-controls" aria-label="학습 결과 표시"><button class="mark-button hard" data-mark="hard" type="button"><b>⚡</b>어려움<small>10분 후</small></button><button class="mark-button good" data-mark="good" type="button"><b>✓</b>좋음<small>1일 후</small></button><button class="mark-button perfect" data-mark="perfect" type="button"><b>✦</b>완벽<small>다시 안 나옴</small></button></div>
       <section id="empty-state" class="empty-state" hidden><span>✦</span><h2 id="empty-title">이번 세션을 마쳤어요</h2><p id="empty-message">다음에 다시 만나요.</p><button id="empty-home" class="primary-button" type="button">메인 메뉴</button></section>
     </section>
-    <section id="quiz" class="quiz-view" hidden><button id="quiz-home" class="back-button" type="button">← 메인 메뉴</button><div id="quiz-play"><p class="eyebrow">RANDOM QUIZ</p><h1 id="quiz-title"></h1><div class="quiz-progress"><span id="quiz-counter"></span><span id="quiz-total">무작위 20문제</span></div><p id="quiz-instruction" class="subtitle"></p><div class="question-card"><p id="question" class="quiz-question"></p><button id="listen-again" class="listen-button" type="button" hidden>🔊 다시 듣기</button></div><div id="options" class="quiz-options"></div><p id="feedback" class="quiz-feedback" aria-live="polite">보기를 선택하세요.</p><button id="quiz-next" class="primary-button" type="button" disabled>다음 문제</button></div><div id="quiz-result" hidden><p class="eyebrow">QUIZ RESULT</p><h1>퀴즈 결과</h1><p id="quiz-score" class="quiz-score"></p><p id="quiz-message" class="subtitle"></p><div id="quiz-review" class="quiz-review"></div><button id="quiz-retry" class="primary-button" type="button">같은 퀴즈 다시 풀기</button><button id="quiz-result-home" class="secondary-button" type="button">메인 메뉴</button></div></section>
-    <footer class="footer">✦ 한 단어씩, 차근차근 JLPT를 준비해요</footer><p id="status" class="sr-only" aria-live="polite"></p>
+    <section id="quiz" class="quiz-view" hidden><button id="quiz-home" class="back-button" type="button">← 메인 메뉴</button><div id="quiz-play"><p class="eyebrow">RANDOM QUIZ</p><h1 id="quiz-title"></h1><div class="quiz-progress"><span id="quiz-counter"></span><span id="quiz-total">선택 범위 · 랜덤</span></div><p id="quiz-instruction" class="subtitle"></p><div class="question-card"><p id="question" class="quiz-question"></p><button id="listen-again" class="listen-button" type="button" hidden>🔊 다시 듣기</button></div><div id="options" class="quiz-options"></div><p id="feedback" class="quiz-feedback" aria-live="polite">보기를 선택하세요.</p><button id="quiz-next" class="primary-button" type="button" disabled>다음 문제</button></div><div id="quiz-result" hidden><p class="eyebrow">QUIZ RESULT</p><h1>퀴즈 결과</h1><p id="quiz-score" class="quiz-score"></p><p id="quiz-message" class="subtitle"></p><div id="quiz-review" class="quiz-review"></div><button id="quiz-retry" class="primary-button" type="button">같은 퀴즈 다시 풀기</button><button id="quiz-result-home" class="secondary-button" type="button">메인 메뉴</button></div></section>
+    <footer class="footer">✦ 한 단어씩, 차근차근 JLPT를 준비해요</footer>
+    <nav class="bottom-nav" aria-label="주요 메뉴"><button id="nav-home" class="nav-item is-active" type="button" aria-current="page"><span aria-hidden="true">⌂</span>홈</button><button id="nav-scope" class="nav-item" type="button"><span aria-hidden="true">☷</span>학습 범위</button><button id="nav-settings" class="nav-item" type="button"><span aria-hidden="true">⚙</span>설정</button></nav>
+    <p id="status" class="sr-only" aria-live="polite"></p>
   </main>`
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
@@ -84,6 +108,8 @@ const quizModes = $('#quiz-modes')
 const reviewModes = $('#review-modes')
 const study = $('#study')
 const quiz = $('#quiz')
+const scopeView = $('#scope-view')
+const settingsView = $('#settings-view')
 const flashcard = $('#flashcard') as HTMLButtonElement
 const examplesPanel = $('#examples-panel')
 const examplesList = $('#examples-list') as HTMLOListElement
@@ -99,6 +125,8 @@ let cardIndex = 0
 let revealed = false
 let examplesVisible = false
 let marks: Record<number, RecordMark> = {}
+let scopeSelection: ScopeSelection = { sources: [], categories: [], partsOfSpeech: [] }
+let settings: AppSettings = { ...DEFAULT_SETTINGS }
 let quizMode: QuizMode = 'meaning'
 let questions: Question[] = []
 let answers: Array<number | null> = []
@@ -106,6 +134,8 @@ let quizIndex = 0
 let quizDone = false
 
 function saveMarks() { try { localStorage.setItem(MARKS_KEY, JSON.stringify(marks)) } catch { $('#status').textContent = '학습 기록을 저장하지 못했습니다.' } }
+function saveScope() { try { localStorage.setItem(SCOPE_KEY, JSON.stringify(scopeSelection)) } catch { $('#status').textContent = '학습 범위를 저장하지 못했습니다.' } }
+function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)) } catch { $('#status').textContent = '설정을 저장하지 못했습니다.' } }
 function shuffled<T>(items: T[]) {
   const result = [...items]
   for (let index = result.length - 1; index > 0; index--) {
@@ -121,16 +151,85 @@ function isDue(word: Word) {
 }
 
 function isWeak(word: Word) {
-  const mark = marks[word.id]?.mark
-  return mark === 'again' || mark === 'hard'
+  return marks[word.id]?.mark === 'hard'
+}
+
+function getScopedWords() {
+  return words.filter((word) => scopeSelection.sources.includes(word.source)
+    && scopeSelection.categories.includes(word.category)
+    && scopeSelection.partsOfSpeech.includes(word.partOfSpeech))
+}
+
+function loadUserSettings() {
+  try {
+    const savedScope = JSON.parse(localStorage.getItem(SCOPE_KEY) ?? 'null') as Partial<ScopeSelection> | null
+    const keys: ScopeKey[] = ['sources', 'categories', 'partsOfSpeech']
+    for (const key of keys) {
+      const values = [...new Set(words.map((word) => scopeValue(word, key)))]
+      scopeSelection[key] = Array.isArray(savedScope?.[key]) ? savedScope[key]!.filter((value) => values.includes(value)) : values
+    }
+  } catch {
+    scopeSelection = { sources: [], categories: [], partsOfSpeech: [] }
+    for (const key of ['sources', 'categories', 'partsOfSpeech'] as ScopeKey[]) scopeSelection[key] = [...new Set(words.map((word) => scopeValue(word, key)))]
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<AppSettings>
+    settings = {
+      autoPlayWord: typeof saved.autoPlayWord === 'boolean' ? saved.autoPlayWord : DEFAULT_SETTINGS.autoPlayWord,
+      autoShowExamples: typeof saved.autoShowExamples === 'boolean' ? saved.autoShowExamples : DEFAULT_SETTINGS.autoShowExamples,
+    }
+  } catch { settings = { ...DEFAULT_SETTINGS } }
+  const autoPlayControl = $('#setting-auto-play') as HTMLInputElement
+  const autoExamplesControl = $('#setting-auto-examples') as HTMLInputElement
+  autoPlayControl.checked = settings.autoPlayWord
+  autoExamplesControl.checked = settings.autoShowExamples
+  renderScopeOptions()
+}
+
+function scopeValue(word: Word, key: ScopeKey) {
+  return key === 'sources' ? word.source : key === 'categories' ? word.category : word.partOfSpeech
+}
+
+function renderScopeOptions() {
+  const fields: Array<{ key: ScopeKey; label: string }> = [
+    { key: 'sources', label: '출처' },
+    { key: 'categories', label: '분류' },
+    { key: 'partsOfSpeech', label: '품사' },
+  ]
+  for (const { key } of fields) {
+    const container = $<HTMLDivElement>(`#scope-${key}`)
+    const values = [...new Set(words.map((word) => scopeValue(word, key)))].sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }))
+    container.replaceChildren(...values.map((value) => {
+      const label = document.createElement('label'); label.className = 'scope-option'
+      const input = document.createElement('input'); input.type = 'checkbox'; input.value = value; input.checked = scopeSelection[key].includes(value)
+      const text = document.createElement('span'); text.textContent = value || '미지정'
+      input.addEventListener('change', () => {
+        scopeSelection[key] = [...container.querySelectorAll<HTMLInputElement>('input:checked')].map((item) => item.value)
+        saveScope(); updateMenuCounts()
+      })
+      label.append(input, text)
+      return label
+    }))
+  }
+  updateScopeSummary()
+}
+
+function updateScopeSummary() {
+  const names: ScopeKey[] = ['sources', 'categories', 'partsOfSpeech']
+  const selectedCounts = names.map((key) => scopeSelection[key].length)
+  const totalCount = names.map((key) => new Set(words.map((word) => scopeValue(word, key))).size)
+  $('#scope-summary').textContent = `선택된 단어 ${getScopedWords().length.toLocaleString()}개 · 출처 ${selectedCounts[0]}/${totalCount[0]} · 분류 ${selectedCounts[1]}/${totalCount[1]} · 품사 ${selectedCounts[2]}/${totalCount[2]}`
 }
 
 function updateMenuCounts() {
-  const dueCount = words.filter(isDue).length
-  const weakCount = words.filter(isWeak).length
+  const scopedWords = getScopedWords()
+  const dueCount = scopedWords.filter(isDue).length
+  const weakCount = scopedWords.filter(isWeak).length
+  $('#today-tile-copy').textContent = `무작위 ${Math.min(20, scopedWords.length)}개 · 범위 ${scopedWords.length}개`
   $('#review-tile-copy').textContent = `복습 예정 ${dueCount}개 · 취약 ${weakCount}개`
   $('#due-review-copy').textContent = `복습할 단어 ${dueCount}개`
-  $('#weak-review-copy').textContent = `다시·어려움 표시 ${weakCount}개`
+  $('#weak-review-copy').textContent = `어려움 표시 ${weakCount}개`
+  updateScopeSummary()
 }
 
 function showHomeSubview(view: 'quiz' | 'review') {
@@ -151,12 +250,13 @@ function renderCard() {
     $('#empty-title').textContent = deck.length ? '이번 세션을 마쳤어요' : '복습할 단어가 없어요'
     $('#empty-message').textContent = deck.length
       ? '좋아요! 다음에 다시 랜덤 단어를 만나봐요.'
-      : studyMode === 'review' ? '아직 복습 시간이 된 단어가 없어요.' : '아직 다시·어려움으로 표시한 단어가 없어요.'
+      : studyMode === 'review' ? '아직 복습 시간이 된 단어가 없어요.' : '아직 어려움으로 표시한 단어가 없어요.'
     return
   }
   $('#counter').textContent = `${String(cardIndex + 1).padStart(2, '0')} / ${deck.length}`
   $('#group-label').textContent = studyMode === 'today' ? '랜덤 단어 학습' : studyMode === 'review' ? '스마트 복습' : '취약 단어'
   $('#word').textContent = word.word
+  fitWordToCard()
   $('#reading').textContent = word.reading
   $('#reading').toggleAttribute('hidden', !revealed)
   $('#back-word').textContent = word.word
@@ -164,38 +264,88 @@ function renderCard() {
   $('#meaning').textContent = word.meaning
   $('#part-of-speech').textContent = word.partOfSpeech
   $('#back-pos').textContent = word.partOfSpeech
-  $('#importance').textContent = word.importance ? `중요도 ${word.importance}` : ''
-  $('#importance').toggleAttribute('hidden', !word.importance)
+  const importanceLabel = word.importance === 1 ? 'A · 중요' : word.importance === 2 ? 'B · 보통' : word.importance === 3 ? 'C · 낮음' : ''
+  const importance = $('#importance')
+  importance.textContent = importanceLabel
+  importance.className = `importance${word.importance ? ` importance-${word.importance}` : ''}`
+  importance.toggleAttribute('hidden', !importanceLabel)
   flashcard.classList.toggle('is-revealed', revealed)
   flashcard.setAttribute('aria-expanded', String(revealed))
   flashcard.setAttribute('aria-label', `${word.word}, ${revealed ? '뜻이 표시됨' : '눌러서 뜻 보기'}`)
   examplesPanel.toggleAttribute('hidden', !examplesVisible)
-  $('#toggle-examples').setAttribute('aria-expanded', String(examplesVisible))
+  const examplesToggle = $('#toggle-examples') as HTMLButtonElement
+  examplesToggle.setAttribute('aria-expanded', String(examplesVisible))
+  examplesToggle.textContent = examplesVisible ? '☰ 예문 숨기기' : '☰ 예문과 해석'
   const examples = examplesById.get(word.id) ?? []
   $('#examples-count').textContent = `${examples.length}개`
   examplesList.replaceChildren(...examples.map((item) => {
     const li = document.createElement('li')
-    const jp = document.createElement('p'); jp.className = 'example-jp'; jp.textContent = item.example
-    const ko = document.createElement('p'); ko.className = 'example-ko'; ko.textContent = item.meaning
-    li.append(jp, ko)
+    const jp = document.createElement('p'); jp.className = 'example-jp'
+    let cursor = 0
+    let found = item.example.indexOf(word.word, cursor)
+    while (found >= 0) {
+      jp.append(document.createTextNode(item.example.slice(cursor, found)))
+      const highlighted = document.createElement('strong'); highlighted.className = 'example-word-highlight'; highlighted.textContent = word.word; jp.append(highlighted)
+      cursor = found + word.word.length
+      found = item.example.indexOf(word.word, cursor)
+    }
+    jp.append(document.createTextNode(item.example.slice(cursor)))
+    const actions = document.createElement('div'); actions.className = 'example-actions'
+    const speak = document.createElement('button'); speak.type = 'button'; speak.className = 'example-action'; speak.textContent = '🔊 읽기'
+    speak.addEventListener('click', () => speakJapaneseText(item.example))
+    const translation = document.createElement('p'); translation.className = 'example-ko'; translation.textContent = item.meaning; translation.hidden = true
+    const translate = document.createElement('button'); translate.type = 'button'; translate.className = 'example-action'; translate.textContent = '번역 보기'; translate.setAttribute('aria-expanded', 'false')
+    translate.addEventListener('click', () => {
+      translation.hidden = !translation.hidden
+      translate.textContent = translation.hidden ? '번역 보기' : '번역 숨기기'
+      translate.setAttribute('aria-expanded', String(!translation.hidden))
+    })
+    actions.append(speak, translate)
+    li.append(jp, actions, translation)
     return li
   }))
 }
 
+function fitWordToCard() {
+  const word = $('#word') as HTMLElement
+  if (!word.textContent) return
+  word.style.fontSize = ''
+  const style = getComputedStyle(word)
+  const baseSize = Number.parseFloat(style.fontSize) || 92
+  const maxWidth = Math.max(48, (word.parentElement?.clientWidth ?? word.clientWidth) - 12)
+  const context = document.createElement('canvas').getContext('2d')
+  if (!context) return
+  context.font = `${style.fontWeight} ${baseSize}px ${style.fontFamily}`
+  const measuredWidth = context.measureText(word.textContent).width
+  if (measuredWidth > maxWidth) word.style.fontSize = `${Math.max(24, baseSize * maxWidth / measuredWidth)}px`
+}
+
+function speakJapaneseText(text: string) {
+  if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return
+  window.speechSynthesis.cancel()
+  const utterance = new SpeechSynthesisUtterance(text)
+  utterance.lang = 'ja-JP'
+  utterance.rate = 0.9
+  window.speechSynthesis.speak(utterance)
+}
+
 function startStudy(mode: StudyMode = 'today') {
   studyMode = mode
-  const pool = mode === 'today' ? words : words.filter(mode === 'review' ? isDue : isWeak)
+  const scopedWords = getScopedWords()
+  const pool = mode === 'today' ? scopedWords : scopedWords.filter(mode === 'review' ? isDue : isWeak)
   deck = shuffled(pool).slice(0, 20)
-  cardIndex = 0; revealed = false; examplesVisible = false
+  cardIndex = 0; revealed = false; examplesVisible = settings.autoShowExamples
   home.hidden = true; quiz.hidden = true; study.hidden = false
   $('#study-heading').textContent = mode === 'today' ? '오늘의 단어 학습' : mode === 'review' ? '스마트 복습' : '취약 단어 복습'
   renderCard()
+  if (deck[0] && settings.autoPlayWord) speakJapaneseText(deck[0].reading || deck[0].word)
 }
 
 function makeQuestions(mode: QuizMode): Question[] {
-  const pool = shuffled(words).slice(0, 20)
+  const scopedWords = getScopedWords()
+  const pool = shuffled(scopedWords).slice(0, 20)
   return pool.map((answer) => {
-    const distractors = shuffled(words.filter((word) => word.id !== answer.id && (mode === 'meaning' ? word.meaning !== answer.meaning : word.word !== answer.word))).slice(0, 3)
+    const distractors = shuffled(scopedWords.filter((word) => word.id !== answer.id && (mode === 'meaning' ? word.meaning !== answer.meaning : word.word !== answer.word))).slice(0, 3)
     return { answer, options: shuffled([answer, ...distractors]) }
   }).filter((question) => question.options.length > 1)
 }
@@ -237,6 +387,7 @@ function renderQuiz(announceListening = false) {
   const title = quizMode === 'meaning' ? '뜻 고르기' : quizMode === 'word' ? '단어 고르기' : '듣기 퀴즈'
   $('#quiz-title').textContent = title
   $('#quiz-counter').textContent = `${quizIndex + 1} / ${questions.length}`
+  $('#quiz-total').textContent = `${questions.length}문제 · 선택 범위 랜덤`
   $('#quiz-instruction').textContent = quizMode === 'meaning' ? '일본어 단어의 뜻을 고르세요.' : quizMode === 'word' ? '뜻에 맞는 일본어 단어를 고르세요.' : '발음을 듣고 해당하는 일본어 단어를 고르세요.'
   $('#question').textContent = quizMode === 'meaning' ? `${question.answer.word}　${question.answer.reading}` : quizMode === 'word' ? question.answer.meaning : '단어를 듣고 보기에서 골라보세요.'
   const listenAgain = $('#listen-again') as HTMLButtonElement
@@ -254,11 +405,34 @@ function renderQuiz(announceListening = false) {
 }
 
 function goHome() {
-  home.hidden = false; study.hidden = true; quiz.hidden = true
+  home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true
   homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true
+  setActiveNav('nav-home')
   updateMenuCounts()
 }
 
+function setActiveNav(id: string) {
+  for (const nav of document.querySelectorAll<HTMLButtonElement>('.nav-item')) {
+    const active = nav.id === id
+    nav.classList.toggle('is-active', active)
+    if (active) nav.setAttribute('aria-current', 'page')
+    else nav.removeAttribute('aria-current')
+  }
+}
+
+function showScopePage() {
+  home.hidden = true; study.hidden = true; quiz.hidden = true; settingsView.hidden = true; scopeView.hidden = false
+  renderScopeOptions(); setActiveNav('nav-scope')
+}
+
+function showSettingsPage() {
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = false
+  setActiveNav('nav-settings')
+}
+
+$('#nav-home').addEventListener('click', goHome)
+$('#nav-scope').addEventListener('click', showScopePage)
+$('#nav-settings').addEventListener('click', showSettingsPage)
 $('#tile-today').addEventListener('click', () => startStudy('today'))
 $('#tile-quiz').addEventListener('click', () => showHomeSubview('quiz'))
 $('#tile-review').addEventListener('click', () => showHomeSubview('review'))
@@ -268,21 +442,33 @@ $('#quiz-word').addEventListener('click', () => startQuiz('word'))
 $('#quiz-listening').addEventListener('click', () => startQuiz('listening'))
 $('#review-due').addEventListener('click', () => startStudy('review'))
 $('#review-weak').addEventListener('click', () => startStudy('weak'))
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-scope-action]')) {
+  button.addEventListener('click', () => {
+    const key = button.dataset.scopeAction as ScopeKey
+    const container = $<HTMLDivElement>(`#scope-${key}`)
+    scopeSelection[key] = button.dataset.action === 'all'
+      ? [...container.querySelectorAll<HTMLInputElement>('input')].map((input) => input.value)
+      : []
+    saveScope(); renderScopeOptions(); updateMenuCounts()
+  })
+}
+$('#setting-auto-play').addEventListener('change', (event) => { settings.autoPlayWord = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
+$('#setting-auto-examples').addEventListener('change', (event) => { settings.autoShowExamples = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
 $('#back-home').addEventListener('click', goHome)
 $('#empty-home').addEventListener('click', goHome)
 flashcard.addEventListener('click', () => { if (deck[cardIndex]) { revealed = !revealed; renderCard() } })
 $('#toggle-examples').addEventListener('click', () => { examplesVisible = !examplesVisible; renderCard() })
 $('#speak').addEventListener('click', () => {
   const word = deck[cardIndex]
-  if (!word || !('speechSynthesis' in window)) return
-  window.speechSynthesis.cancel()
-  const utterance = new SpeechSynthesisUtterance(word.reading || word.word); utterance.lang = 'ja-JP'; window.speechSynthesis.speak(utterance)
+  if (word) speakJapaneseText(word.reading || word.word)
 })
 document.querySelectorAll<HTMLButtonElement>('[data-mark]').forEach((button) => button.addEventListener('click', () => {
   const word = deck[cardIndex]; if (!word) return
   marks[word.id] = { mark: button.dataset.mark as Mark, at: Date.now() }; saveMarks()
   updateMenuCounts()
-  cardIndex += 1; revealed = false; examplesVisible = false; renderCard()
+  cardIndex += 1; revealed = false; examplesVisible = settings.autoShowExamples; renderCard()
+  const nextWord = deck[cardIndex]
+  if (nextWord && settings.autoPlayWord) speakJapaneseText(nextWord.reading || nextWord.word)
 }))
 $('#listen-again').addEventListener('click', speakQuizQuestion)
 $('#quiz-home').addEventListener('click', goHome)
@@ -291,6 +477,7 @@ $('#quiz-retry').addEventListener('click', () => startQuiz(quizMode))
 $('#quiz-next').addEventListener('click', () => { if (answers[quizIndex] === null) return; if (quizIndex === questions.length - 1) quizDone = true; else quizIndex++; renderQuiz(true) })
 
 async function initialize() {
+  window.addEventListener('resize', fitWordToCard)
   const [wordResponse, exampleResponse] = await Promise.all([fetch(`${import.meta.env.BASE_URL}assets/4f8c2a91.bin`), fetch(`${import.meta.env.BASE_URL}assets/b731e0d4.bin`)] )
   if (!wordResponse.ok || !exampleResponse.ok) throw new Error('단어 데이터를 불러오지 못했습니다. DAT 파일을 public 폴더에 확인해 주세요.')
   const [wordData, exampleData] = await Promise.all([decodeData<Word>(wordResponse), decodeData<Example>(exampleResponse)])
@@ -298,7 +485,14 @@ async function initialize() {
   words = wordData.items
   examplesById = new Map<number, Example[]>()
   for (const example of exampleData.items ?? []) examplesById.set(example.id, [...(examplesById.get(example.id) ?? []), example])
-  try { marks = JSON.parse(localStorage.getItem(MARKS_KEY) ?? '{}') as Record<number, RecordMark> } catch { marks = {} }
+  try {
+    const stored = JSON.parse(localStorage.getItem(MARKS_KEY) ?? '{}') as Record<number, { mark: Mark | 'again'; at: number }>
+    marks = Object.fromEntries(Object.entries(stored).flatMap(([id, record]) => {
+      const mark = record?.mark === 'again' ? 'hard' : record?.mark
+      return mark === 'hard' || mark === 'good' || mark === 'perfect' ? [[Number(id), { mark, at: record.at }]] : []
+    }))
+  } catch { marks = {} }
+  loadUserSettings()
   updateMenuCounts()
   window.setTimeout(() => $('#opening').classList.add('opening-done'), 1400)
 }
