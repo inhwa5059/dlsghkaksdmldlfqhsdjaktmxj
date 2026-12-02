@@ -1,4 +1,8 @@
 import './style.css'
+import { generateLocalStory } from './stories/story-generation'
+import type { GeneratedStory, StoryDifficulty, StoryGenerationRequest, StoryGenre, StoryLength, StoryWordInput } from './stories/story-generation'
+import { loadStories, persistStories, toStoredStory } from './stories/story-storage'
+import type { StoredStory } from './stories/story-storage'
 
 type Word = {
   id: number
@@ -58,7 +62,7 @@ root.innerHTML = `
           <button id="tile-today" class="home-tile tile-today" type="button"><span class="tile-icon">📖</span><span class="tile-title">오늘의 단어 학습</span><small id="today-tile-copy">랜덤 단어 20개</small></button>
           <button id="tile-quiz" class="home-tile tile-quiz" type="button"><span class="tile-icon">✦</span><span class="tile-title">퀴즈 도전</span><small>세 가지 방식으로 풀기</small></button>
           <button id="tile-review" class="home-tile tile-review" type="button"><span class="tile-icon">↻</span><span class="tile-title">복습 세션</span><small id="review-tile-copy">복습할 단어 불러오는 중</small></button>
-          <button id="tile-story" class="home-tile tile-story" type="button" disabled><span class="tile-icon">✧</span><span class="tile-title">마법 이야기 만들기</span><small>준비 중</small></button>
+          <button id="tile-story" class="home-tile tile-story" type="button"><span class="tile-icon">✧</span><span class="tile-title">마법 이야기 만들기</span><small>배운 단어로 이야기 만들기</small></button>
         </div>
         <p class="home-note">학습 결과는 이 브라우저에 저장돼요.</p>
       </div>
@@ -88,6 +92,20 @@ root.innerHTML = `
         </section>
       </div>
     </section>
+    <section id="story-view" class="story-view" hidden>
+      <div class="story-page-heading"><button id="story-home" class="back-button" type="button">← 메인 메뉴</button><h1>마법 이야기 만들기</h1></div>
+      <nav id="story-tabs" class="story-tabs" aria-label="이야기 메뉴"><button id="story-tab-create" class="story-tab is-active" type="button" aria-selected="true">이야기 만들기</button><button id="story-tab-list" class="story-tab" type="button" aria-selected="false">내 이야기 목록</button></nav>
+      <p class="story-provider-status">생성형 AI 없이 이 기기에서 만들어요. 선택한 단어와 단어장 예문·번역을 이야기 속에 넣습니다.</p>
+      <section id="story-create-panel" class="story-panel"><h2>이야기 만들기</h2><p class="story-help">학습 범위의 단어를 3~15개 선택해 주세요. 선택한 단어의 저장된 예문과 번역을 활용합니다.</p>
+        <div class="story-word-picker"><div><label class="story-search-label" for="story-word-search">단어 검색</label><input id="story-word-search" type="search" placeholder="일본어·읽기·뜻으로 검색" autocomplete="off"><label class="story-search-label story-category-label" for="story-category-filter">분류</label><select id="story-category-filter"><option value="all">전체 분류</option></select><div id="story-word-list" class="story-word-list" role="listbox" aria-label="이야기에 넣을 단어" aria-multiselectable="true"></div><button id="story-load-more" class="story-load-more" type="button" hidden>더 보기</button></div>
+          <aside class="story-selected-panel"><h3>선택한 단어 <span id="story-selected-count">0 / 15</span></h3><div id="story-selected-words" class="story-selected-words"></div><p id="story-selection-hint" class="story-selection-hint">최소 3개, 최대 15개까지 선택할 수 있어요.</p></aside></div>
+        <div class="story-settings"><label>장르<select id="story-genre"><option value="fantasy">판타지</option><option value="adventure" selected>모험</option><option value="mystery">미스터리</option><option value="daily">일상</option><option value="scifi">SF</option></select></label><label>난이도<select id="story-difficulty"><option value="easy">쉬움</option><option value="normal" selected>보통</option><option value="hard">어려움</option></select></label><label>이야기 길이<select id="story-length"><option value="short">짧게</option><option value="normal" selected>보통</option><option value="long">길게</option></select></label></div>
+        <button id="story-generate" class="story-primary-button" type="button" disabled>이야기 생성하기</button><p id="story-generation-status" class="story-generation-status" aria-live="polite"></p>
+      </section>
+      <section id="story-list-panel" class="story-panel" hidden><div class="story-list-heading"><h2>내 이야기 목록</h2><input id="story-list-search" type="search" placeholder="제목 또는 사용 단어 검색" aria-label="저장한 이야기 검색"></div><div id="story-list" class="story-list"></div></section>
+      <section id="story-reading-panel" class="story-panel" hidden><button id="story-reading-back" class="back-button" type="button">← 돌아가기</button><p id="story-reading-meta" class="story-reading-meta"></p><h2 id="story-reading-title" class="story-reading-title"></h2><article id="story-content" class="story-content"></article><section class="story-used-words"><h3>사용 단어</h3><div id="story-used-list"></div></section><div class="story-reading-actions"><button id="story-save" class="story-primary-button" type="button">이야기 저장</button><button id="story-regenerate" class="story-secondary-button" type="button">다시 생성</button></div><p id="story-save-status" class="story-generation-status" aria-live="polite"></p></section>
+    </section>
+    <dialog id="story-word-detail" class="story-word-detail"><button id="story-word-detail-close" class="dialog-close" type="button" aria-label="닫기">×</button><h2 id="story-word-detail-title"></h2><p id="story-word-detail-reading" class="story-word-detail-reading"></p><p id="story-word-detail-meaning" class="story-word-detail-meaning"></p><p id="story-word-detail-category" class="story-word-detail-category"></p><div id="story-word-detail-examples" class="story-word-detail-examples"></div><button id="story-word-detail-speak" class="story-secondary-button" type="button">🔊 발음 듣기</button></dialog>
     <section id="scope-view" class="page-view" hidden>
       <div class="intro"><p class="eyebrow">LEARNING SCOPE</p><h1>학습 범위</h1><p class="subtitle">선택한 출처·분류·품사의 단어만 학습과 퀴즈에 나와요.</p></div>
       <p id="scope-summary" class="scope-summary" aria-live="polite"></p>
@@ -145,6 +163,17 @@ const examplesList = $('#examples-list') as HTMLOListElement
 const emptyState = $('#empty-state')
 const quizPlay = $('#quiz-play')
 const quizResult = $('#quiz-result')
+const storyView = $('#story-view')
+const storyCreatePanel = $('#story-create-panel')
+const storyListPanel = $('#story-list-panel')
+const storyReadingPanel = $('#story-reading-panel')
+const storyWordList = $('#story-word-list')
+const storySelectedWords = $('#story-selected-words')
+const storyGenerateButton = $('#story-generate') as HTMLButtonElement
+const storyGenerationStatus = $('#story-generation-status')
+const storyListContainer = $('#story-list')
+const storyContent = $('#story-content')
+const storyWordDetail = $('#story-word-detail') as HTMLDialogElement
 
 let words: Word[] = []
 let examplesById = new Map<number, Example[]>()
@@ -168,6 +197,13 @@ let quizDone = false
 let quizResultProcessed = false
 let quizHistory: QuizHistoryEntry[] = []
 let gameState: GameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], quizAnswersByDay: {} }
+let savedStories: StoredStory[] = loadStories()
+let selectedStoryWordIds = new Set<number>()
+let currentStory: StoredStory | null = null
+let currentStorySaved = false
+let currentStoryReturn: 'create' | 'list' = 'create'
+let currentDetailWord: Word | null = null
+let storyWordLimit = 80
 
 function saveMarks() { try { localStorage.setItem(MARKS_KEY, JSON.stringify(marks)) } catch { $('#status').textContent = '학습 기록을 저장하지 못했습니다.' } }
 function saveScope() { try { localStorage.setItem(SCOPE_KEY, JSON.stringify(scopeSelection)) } catch { $('#status').textContent = '학습 범위를 저장하지 못했습니다.' } }
@@ -456,9 +492,202 @@ function resetLearningData(kind: 'marks' | 'daily' | 'quiz' | 'all') {
   if (kind === 'all') {
     gameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], quizAnswersByDay: {} }
     localStorage.removeItem(GAME_STATE_KEY)
+    savedStories = []; persistStories(savedStories)
   }
   saveMarks(); saveDailySessions(); saveGameState(); updateMenuCounts(); renderGameProfile()
   $('#status').textContent = `${labels[kind]}을(를) 초기화했습니다.`
+}
+
+const storyGenreLabels: Record<StoryGenre, string> = { fantasy: '판타지', adventure: '모험', mystery: '미스터리', daily: '일상', scifi: 'SF' }
+const storyDifficultyLabels: Record<StoryDifficulty, string> = { easy: '쉬움', normal: '보통', hard: '어려움' }
+const storyLengthLabels: Record<StoryLength, string> = { short: '짧게', normal: '보통', long: '길게' }
+
+function storyWordPool() { return getScopedWords() }
+
+function populateStoryCategories() {
+  const select = $('#story-category-filter') as HTMLSelectElement
+  const categories = [...new Set(storyWordPool().filter((word) => word.source !== '알짜 보카').map((word) => word.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }))
+  select.replaceChildren(new Option('전체 분류', 'all'), ...categories.map((value) => new Option(value, value)))
+}
+
+function renderSelectedStoryWords() {
+  const selected = [...selectedStoryWordIds].map((id) => words.find((word) => word.id === id)).filter((word): word is Word => Boolean(word))
+  $('#story-selected-count').textContent = `${selected.length} / 15`
+  storySelectedWords.replaceChildren(...selected.map((word) => {
+    const row = document.createElement('div'); row.className = 'story-selected-word'
+    const label = document.createElement('span'); label.textContent = `${word.word} · ${word.meaning}`
+    const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '×'; remove.setAttribute('aria-label', `${word.word} 선택 해제`)
+    remove.addEventListener('click', () => { selectedStoryWordIds.delete(word.id); renderSelectedStoryWords(); renderStoryWordList(false) })
+    row.append(label, remove); return row
+  }))
+  const hint = $('#story-selection-hint')
+  hint.textContent = selected.length < 3 ? `최소 ${3 - selected.length}개를 더 선택해 주세요. 5~10개를 권장해요.` : selected.length < 5 ? '이야기를 만들 수 있어요. 5~10개를 권장해요.' : '선택한 단어의 예문을 이야기에서 만나요.'
+  storyGenerateButton.disabled = selected.length < 3
+}
+
+function renderStoryWordList(resetLimit = true) {
+  if (resetLimit) storyWordLimit = 80
+  const query = ($('#story-word-search') as HTMLInputElement).value.trim().toLocaleLowerCase()
+  const category = ($('#story-category-filter') as HTMLSelectElement).value
+  const results = storyWordPool().filter((word) => {
+    const categoryMatches = category === 'all' || word.source === '알짜 보카' || word.category === category
+    const queryMatches = !query || `${word.word} ${word.reading} ${word.meaning} ${word.partOfSpeech}`.toLocaleLowerCase().includes(query)
+    return categoryMatches && queryMatches
+  })
+  storyWordList.replaceChildren(...results.slice(0, storyWordLimit).map((word) => {
+    const button = document.createElement('button'); button.type = 'button'; button.className = `story-word-option${selectedStoryWordIds.has(word.id) ? ' is-selected' : ''}`
+    button.setAttribute('role', 'option'); button.setAttribute('aria-selected', String(selectedStoryWordIds.has(word.id))); button.disabled = !selectedStoryWordIds.has(word.id) && selectedStoryWordIds.size >= 15
+    const term = document.createElement('strong'); term.textContent = `${word.word}　${word.reading}`
+    const meaning = document.createElement('span'); meaning.textContent = word.meaning
+    const count = document.createElement('small'); count.textContent = `${examplesById.get(word.id)?.length ?? 0}개 예문`
+    button.append(term, meaning, count)
+    button.addEventListener('click', () => {
+      if (selectedStoryWordIds.has(word.id)) selectedStoryWordIds.delete(word.id)
+      else if (selectedStoryWordIds.size < 15) selectedStoryWordIds.add(word.id)
+      renderSelectedStoryWords(); renderStoryWordList(false)
+    })
+    return button
+  }))
+  const more = $('#story-load-more') as HTMLButtonElement
+  more.hidden = results.length <= storyWordLimit
+  more.textContent = `더 보기 (${results.length - storyWordLimit}개 남음)`
+}
+
+function showStoryTab(tab: 'create' | 'list') {
+  $('#story-tabs').hidden = false
+  storyCreatePanel.hidden = tab !== 'create'
+  storyListPanel.hidden = tab !== 'list'
+  storyReadingPanel.hidden = true
+  const createButton = $('#story-tab-create'); const listButton = $('#story-tab-list')
+  createButton.classList.toggle('is-active', tab === 'create'); listButton.classList.toggle('is-active', tab === 'list')
+  createButton.setAttribute('aria-selected', String(tab === 'create')); listButton.setAttribute('aria-selected', String(tab === 'list'))
+  if (tab === 'create') { populateStoryCategories(); renderStoryWordList() }
+  else renderStoryList()
+}
+
+function showStoryPage() {
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = false
+  setActiveNav('nav-home')
+  populateStoryCategories(); renderSelectedStoryWords(); showStoryTab('create')
+}
+
+function storyRequestFromForm(): StoryGenerationRequest {
+  const selected = [...selectedStoryWordIds].map((id) => words.find((word) => word.id === id)).filter((word): word is Word => Boolean(word))
+  if (selected.length < 3) throw new Error('이야기를 만들려면 단어를 최소 3개 선택해 주세요.')
+  const storyWords: StoryWordInput[] = selected.map((word) => ({
+    wordId: word.id, word: word.word, reading: word.reading, meaning: word.meaning,
+    examples: (examplesById.get(word.id) ?? []).map((example) => ({ example: example.example, meaning: example.meaning })),
+  }))
+  return {
+    words: storyWords,
+    genre: ($('#story-genre') as HTMLSelectElement).value as StoryGenre,
+    difficulty: ($('#story-difficulty') as HTMLSelectElement).value as StoryDifficulty,
+    length: ($('#story-length') as HTMLSelectElement).value as StoryLength,
+  }
+}
+
+async function generateStory() {
+  storyGenerationStatus.className = 'story-generation-status'
+  try {
+    const request = storyRequestFromForm()
+    storyGenerateButton.disabled = true; storyGenerationStatus.classList.add('is-loading'); storyGenerationStatus.textContent = '단어장 예문을 엮어 이야기를 만들고 있어요…'
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 20))
+    const generated: GeneratedStory = generateLocalStory(request)
+    currentStory = toStoredStory(generated, { genre: request.genre, difficulty: request.difficulty, length: request.length, selectedWordIds: request.words.map((word) => word.wordId) })
+    currentStorySaved = false; currentStoryReturn = 'create'; renderStoryReader(currentStory)
+    storyGenerationStatus.textContent = ''
+  } catch (error) {
+    storyGenerationStatus.classList.add('is-error'); storyGenerationStatus.textContent = error instanceof Error ? error.message : '이야기를 만들지 못했어요.'
+  } finally { renderSelectedStoryWords() }
+}
+
+function openStoryWordDetail(word: Word) {
+  currentDetailWord = word
+  $('#story-word-detail-title').textContent = `${word.word}　${word.reading}`
+  $('#story-word-detail-meaning').textContent = word.meaning
+  $('#story-word-detail-category').textContent = `${word.partOfSpeech || '품사 미지정'} · ${word.source}${word.category && word.source !== '알짜 보카' ? ` · ${word.category}` : ''}`
+  const examples = examplesById.get(word.id) ?? []
+  const container = $('#story-word-detail-examples')
+  container.replaceChildren(...(examples.length ? examples.map((example) => {
+    const item = document.createElement('div'); item.className = 'story-word-detail-example'
+    const jp = document.createElement('p'); jp.textContent = example.example
+    const ko = document.createElement('small'); ko.textContent = example.meaning
+    item.append(jp, ko); return item
+  }) : [Object.assign(document.createElement('p'), { textContent: '등록된 예문이 없어요.' })]))
+  storyWordDetail.showModal()
+}
+
+function appendHighlightedText(parent: HTMLElement, text: string, story: StoredStory) {
+  const ids = new Set(story.selectedWordIds)
+  const targetWords = story.usedWords.filter((item) => ids.has(item.wordId)).map((item) => words.find((word) => word.id === item.wordId)).filter((word): word is Word => Boolean(word))
+  const unique = [...new Map(targetWords.map((word) => [word.word, word])).values()].sort((a, b) => b.word.length - a.word.length)
+  if (!unique.length) { parent.append(document.createTextNode(text)); return }
+  const expression = new RegExp(`(${unique.map((word) => word.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'g')
+  const byText = new Map(unique.map((word) => [word.word, word]))
+  for (const part of text.split(expression)) {
+    const word = byText.get(part)
+    if (!word) parent.append(document.createTextNode(part))
+    else {
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'story-word-highlight'; button.textContent = part; button.addEventListener('click', () => openStoryWordDetail(word)); parent.append(button)
+    }
+  }
+}
+
+function renderStoryReader(story: StoredStory) {
+  $('#story-tabs').hidden = true; storyCreatePanel.hidden = true; storyListPanel.hidden = true; storyReadingPanel.hidden = false
+  $('#story-reading-meta').textContent = `${storyGenreLabels[story.genre]} · ${storyDifficultyLabels[story.difficulty]} · ${storyLengthLabels[story.length]} · ${new Date(story.createdAt).toLocaleDateString('ko-KR')}`
+  $('#story-reading-title').textContent = story.title
+  storyContent.replaceChildren(...story.content.split('\n\n').map((text) => { const paragraph = document.createElement('p'); appendHighlightedText(paragraph, text, story); return paragraph }))
+  const usedList = $('#story-used-list')
+  usedList.replaceChildren(...story.usedWords.map((item) => {
+    const word = words.find((candidate) => candidate.id === item.wordId)
+    if (!word) return null
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'story-used-word'; button.textContent = `${word.word} · ${word.meaning}`; button.addEventListener('click', () => openStoryWordDetail(word)); return button
+  }).filter((item): item is HTMLButtonElement => Boolean(item)))
+  const save = $('#story-save') as HTMLButtonElement
+  save.hidden = currentStorySaved; $('#story-save-status').textContent = currentStorySaved ? '저장된 이야기예요.' : ''
+}
+
+function renderStoryList() {
+  const query = ($('#story-list-search') as HTMLInputElement).value.trim().toLocaleLowerCase()
+  const results = [...savedStories].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).filter((story) => `${story.title} ${story.usedWords.map((item) => `${item.originalWord} ${words.find((word) => word.id === item.wordId)?.meaning ?? ''}`).join(' ')}`.toLocaleLowerCase().includes(query))
+  if (!results.length) {
+    const empty = document.createElement('p'); empty.className = 'story-empty'; empty.textContent = savedStories.length ? '검색 결과가 없어요.' : '아직 저장한 이야기가 없어요.'; storyListContainer.replaceChildren(empty); return
+  }
+  storyListContainer.replaceChildren(...results.map((story) => {
+    const card = document.createElement('article'); card.className = 'story-list-item'
+    const open = document.createElement('button'); open.className = 'story-list-open'; open.type = 'button'
+    const title = document.createElement('strong'); title.textContent = story.title
+    const meta = document.createElement('span'); meta.textContent = `${storyGenreLabels[story.genre]} · ${storyDifficultyLabels[story.difficulty]} · ${new Date(story.createdAt).toLocaleDateString('ko-KR')} · ${story.selectedWordIds.length}개 단어`
+    open.append(title, meta); open.addEventListener('click', () => { currentStory = story; currentStorySaved = true; currentStoryReturn = 'list'; renderStoryReader(story) })
+    const remove = document.createElement('button'); remove.className = 'story-delete'; remove.type = 'button'; remove.textContent = '삭제'
+    remove.addEventListener('click', () => {
+      if (!window.confirm(`“${story.title}” 이야기를 삭제할까요?`)) return
+      savedStories = savedStories.filter((item) => item.id !== story.id)
+      try { persistStories(savedStories); renderStoryList() } catch { $('#status').textContent = '이야기를 삭제하지 못했어요.' }
+    })
+    card.append(open, remove); return card
+  }))
+}
+
+function saveCurrentStory() {
+  if (!currentStory || currentStorySaved) return
+  try { savedStories = [currentStory, ...savedStories]; persistStories(savedStories); currentStorySaved = true; renderStoryReader(currentStory) }
+  catch { $('#story-save-status').textContent = '이야기를 저장하지 못했어요. 저장 공간을 확인해 주세요.' }
+}
+
+function regenerateCurrentStory() {
+  if (!currentStory) return
+  selectedStoryWordIds = new Set(currentStory.selectedWordIds);
+  ($('#story-genre') as HTMLSelectElement).value = currentStory.genre;
+  ($('#story-difficulty') as HTMLSelectElement).value = currentStory.difficulty;
+  ($('#story-length') as HTMLSelectElement).value = currentStory.length
+  currentStory = null; currentStorySaved = false; renderSelectedStoryWords(); showStoryTab('create'); void generateStory()
+}
+
+function backFromStoryReader() {
+  if (currentStoryReturn === 'list') showStoryTab('list')
+  else showStoryTab('create')
 }
 
 function getDailySession(date = new Date()) {
@@ -718,7 +947,7 @@ function renderQuiz(announceListening = false) {
 }
 
 function goHome() {
-  home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true
+  home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true
   homeMenu.hidden = false; homeSubview.hidden = true; dailyCalendarPanel.hidden = true; quizModes.hidden = true; reviewModes.hidden = true
   homeGoal.hidden = false; learningDashboard.hidden = false
   setActiveNav('nav-home')
@@ -735,12 +964,12 @@ function setActiveNav(id: string) {
 }
 
 function showScopePage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; settingsView.hidden = true; scopeView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; settingsView.hidden = true; storyView.hidden = true; scopeView.hidden = false
   renderScopeOptions(); setActiveNav('nav-scope')
 }
 
 function showSettingsPage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; storyView.hidden = true; settingsView.hidden = false
   setActiveNav('nav-settings')
 }
 
@@ -767,7 +996,22 @@ $('#calendar-prev').addEventListener('click', () => { calendarMonth = new Date(c
 $('#calendar-next').addEventListener('click', () => { calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1); renderDailyCalendar() })
 $('#tile-quiz').addEventListener('click', () => showHomeSubview('quiz'))
 $('#tile-review').addEventListener('click', () => showHomeSubview('review'))
+$('#tile-story').addEventListener('click', showStoryPage)
 $('#subview-back').addEventListener('click', goHome)
+$('#story-home').addEventListener('click', goHome)
+$('#story-tab-create').addEventListener('click', () => showStoryTab('create'))
+$('#story-tab-list').addEventListener('click', () => showStoryTab('list'))
+$('#story-word-search').addEventListener('input', () => renderStoryWordList())
+$('#story-category-filter').addEventListener('change', () => renderStoryWordList())
+$('#story-load-more').addEventListener('click', () => { storyWordLimit += 80; renderStoryWordList(false) })
+$('#story-generate').addEventListener('click', () => { void generateStory() })
+$('#story-list-search').addEventListener('input', renderStoryList)
+$('#story-save').addEventListener('click', saveCurrentStory)
+$('#story-regenerate').addEventListener('click', regenerateCurrentStory)
+$('#story-reading-back').addEventListener('click', backFromStoryReader)
+$('#story-word-detail-close').addEventListener('click', () => storyWordDetail.close())
+storyWordDetail.addEventListener('click', (event) => { if (event.target === storyWordDetail) storyWordDetail.close() })
+$('#story-word-detail-speak').addEventListener('click', () => { if (currentDetailWord) speakJapaneseText(currentDetailWord.reading || currentDetailWord.word) })
 $('#quiz-meaning').addEventListener('click', () => startQuiz('meaning'))
 $('#quiz-word').addEventListener('click', () => startQuiz('word'))
 $('#quiz-listening').addEventListener('click', () => startQuiz('listening'))
