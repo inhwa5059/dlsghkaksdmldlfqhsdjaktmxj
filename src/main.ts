@@ -16,16 +16,21 @@ type Mark = 'hard' | 'good' | 'perfect'
 type RecordMark = { mark: Mark; at: number }
 type ScopeKey = 'sources' | 'categories' | 'partsOfSpeech'
 type ScopeSelection = Record<ScopeKey, string[]>
-type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean }
 type QuizMode = 'meaning' | 'word' | 'listening'
 type StudyMode = 'today' | 'review' | 'weak'
 type Question = { answer: Word; options: Word[] }
+type DailySession = { wordIds: number[]; completedIds: number[] }
+type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; quizCounts: Record<QuizMode, number> }
 
 const MARKS_KEY = 'iinwha-jlpt.learning-marks.v1'
 const SCOPE_KEY = 'iinwha-jlpt.learning-scope.v1'
+const SCOPE_DEFAULT_MIGRATION_KEY = 'iinwha-jlpt.scope-defaults-v2'
 const SETTINGS_KEY = 'iinwha-jlpt.settings.v1'
+const DAILY_SESSIONS_KEY = 'iinwha-jlpt.daily-sessions.v1'
 const delays: Record<Mark, number> = { hard: 10 * 60_000, good: 24 * 60 * 60_000, perfect: Infinity }
-const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false }
+const QUIZ_COUNTS = [5, 10, 15, 20, 25, 30]
+const SOURCE_ORDER = ['한끝 기출', '한끝 예상', '알짜 보카']
+const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false, quizCounts: { meaning: 20, word: 20, listening: 20 } }
 const root = document.querySelector<HTMLDivElement>('#app')!
 const openingNames = ['倉木麻衣', '天野愛', 'ベルダンディー']
 const openingName = openingNames[Math.floor(Math.random() * openingNames.length)]
@@ -52,12 +57,18 @@ root.innerHTML = `
       </div>
       <div id="home-subview" hidden>
         <button id="subview-back" class="back-button" type="button">← 메인 메뉴</button>
+        <section id="daily-calendar" class="menu-panel daily-calendar-panel" hidden>
+          <p class="eyebrow">DAILY STUDY</p><h2>공부할 날짜를 선택해 주세요</h2><p id="daily-progress-copy" class="subtitle"></p>
+          <div class="calendar-month-nav"><button id="calendar-prev" type="button" aria-label="이전 달">‹</button><h3 id="calendar-title"></h3><button id="calendar-next" type="button" aria-label="다음 달">›</button></div>
+          <div class="calendar-weekdays" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
+          <div id="daily-calendar-grid" class="daily-calendar-grid" aria-label="학습 날짜"></div>
+        </section>
         <section id="quiz-modes" class="menu-panel" hidden>
-          <p class="eyebrow">QUIZ CHALLENGE</p><h2>퀴즈 종류를 골라주세요</h2><p class="subtitle">선택한 학습 범위에서 무작위로 최대 20문제를 풀어요.</p>
+          <p class="eyebrow">QUIZ CHALLENGE</p><h2>퀴즈 종류를 골라주세요</h2><p class="subtitle">선택한 학습 범위에서 설정한 문제 수만큼 풀어요.</p>
           <div class="menu-options">
-            <button id="quiz-meaning" class="menu-option" type="button"><span>あ → 가</span><strong>뜻 고르기</strong><small>일본어 단어의 뜻 찾기</small></button>
-            <button id="quiz-word" class="menu-option" type="button"><span>가 → あ</span><strong>단어 고르기</strong><small>뜻에 맞는 일본어 찾기</small></button>
-            <button id="quiz-listening" class="menu-option" type="button"><span>♫</span><strong>듣기 퀴즈</strong><small>발음을 듣고 단어 찾기</small></button>
+            <button id="quiz-meaning" class="menu-option" type="button"><span>あ → 가</span><strong>뜻 고르기</strong><small id="quiz-meaning-count">20문제 · 일본어 단어의 뜻 찾기</small></button>
+            <button id="quiz-word" class="menu-option" type="button"><span>가 → あ</span><strong>단어 고르기</strong><small id="quiz-word-count">20문제 · 뜻에 맞는 일본어 찾기</small></button>
+            <button id="quiz-listening" class="menu-option" type="button"><span>♫</span><strong>듣기 퀴즈</strong><small id="quiz-listening-count">20문제 · 발음을 듣고 뜻 찾기</small></button>
           </div>
         </section>
         <section id="review-modes" class="menu-panel" hidden>
@@ -84,6 +95,11 @@ root.innerHTML = `
         <label class="setting-row"><span><strong>단어 자동 재생</strong><small>학습 시작과 다음 단어에서 일본어 발음을 재생해요.</small></span><input id="setting-auto-play" type="checkbox" role="switch"></label>
         <label class="setting-row"><span><strong>예시 자동 보기</strong><small>각 단어 카드에서 예문을 자동으로 펼쳐요.</small></span><input id="setting-auto-examples" type="checkbox" role="switch"></label>
       </section>
+      <section class="settings-group"><h2>퀴즈 문제 수</h2>
+        <label class="setting-row"><span><strong>뜻 고르기</strong></span><select data-quiz-count="meaning" aria-label="뜻 고르기 문제 수"></select></label>
+        <label class="setting-row"><span><strong>단어 고르기</strong></span><select data-quiz-count="word" aria-label="단어 고르기 문제 수"></select></label>
+        <label class="setting-row"><span><strong>듣기 퀴즈</strong></span><select data-quiz-count="listening" aria-label="듣기 퀴즈 문제 수"></select></label>
+      </section>
     </section>
     <section id="study" class="study-view" hidden>
       <button id="back-home" class="back-button" type="button">← 메인 메뉴</button>
@@ -106,6 +122,8 @@ const homeMenu = $('#home-menu')
 const homeSubview = $('#home-subview')
 const quizModes = $('#quiz-modes')
 const reviewModes = $('#review-modes')
+const dailyCalendarPanel = $('#daily-calendar')
+const dailyCalendarGrid = $('#daily-calendar-grid') as HTMLDivElement
 const study = $('#study')
 const quiz = $('#quiz')
 const scopeView = $('#scope-view')
@@ -127,6 +145,10 @@ let examplesVisible = false
 let marks: Record<number, RecordMark> = {}
 let scopeSelection: ScopeSelection = { sources: [], categories: [], partsOfSpeech: [] }
 let settings: AppSettings = { ...DEFAULT_SETTINGS }
+let dailySessions: Record<string, DailySession> = {}
+let activeDailySession: DailySession | null = null
+let activeStudyDate = new Date()
+let calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
 let quizMode: QuizMode = 'meaning'
 let questions: Question[] = []
 let answers: Array<number | null> = []
@@ -156,34 +178,70 @@ function isWeak(word: Word) {
 
 function getScopedWords() {
   return words.filter((word) => scopeSelection.sources.includes(word.source)
-    && scopeSelection.categories.includes(word.category)
+    && (word.source === '알짜 보카' || scopeSelection.categories.includes(word.category))
     && scopeSelection.partsOfSpeech.includes(word.partOfSpeech))
+}
+
+function getScopeValues(key: ScopeKey) {
+  return [...new Set(words.filter((word) => key !== 'categories' || word.source !== '알짜 보카').map((word) => scopeValue(word, key)))]
 }
 
 function loadUserSettings() {
   try {
     const savedScope = JSON.parse(localStorage.getItem(SCOPE_KEY) ?? 'null') as Partial<ScopeSelection> | null
+    const migratedDefaults = localStorage.getItem(SCOPE_DEFAULT_MIGRATION_KEY) === 'true'
     const keys: ScopeKey[] = ['sources', 'categories', 'partsOfSpeech']
     for (const key of keys) {
-      const values = [...new Set(words.map((word) => scopeValue(word, key)))]
-      scopeSelection[key] = Array.isArray(savedScope?.[key]) ? savedScope[key]!.filter((value) => values.includes(value)) : values
+      const values = getScopeValues(key)
+      const defaults = key === 'sources' ? values.filter((value) => value !== '알짜 보카') : values
+      const savedValues = Array.isArray(savedScope?.[key]) ? savedScope[key]!.filter((value) => values.includes(value)) : defaults
+      scopeSelection[key] = key === 'sources' && !migratedDefaults ? savedValues.filter((value) => value !== '알짜 보카') : savedValues
+    }
+    if (!migratedDefaults) {
+      localStorage.setItem(SCOPE_DEFAULT_MIGRATION_KEY, 'true')
+      saveScope()
     }
   } catch {
     scopeSelection = { sources: [], categories: [], partsOfSpeech: [] }
-    for (const key of ['sources', 'categories', 'partsOfSpeech'] as ScopeKey[]) scopeSelection[key] = [...new Set(words.map((word) => scopeValue(word, key)))]
+    for (const key of ['sources', 'categories', 'partsOfSpeech'] as ScopeKey[]) {
+      const values = getScopeValues(key)
+      scopeSelection[key] = key === 'sources' ? values.filter((value) => value !== '알짜 보카') : values
+    }
   }
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<AppSettings>
     settings = {
       autoPlayWord: typeof saved.autoPlayWord === 'boolean' ? saved.autoPlayWord : DEFAULT_SETTINGS.autoPlayWord,
       autoShowExamples: typeof saved.autoShowExamples === 'boolean' ? saved.autoShowExamples : DEFAULT_SETTINGS.autoShowExamples,
+      quizCounts: Object.fromEntries((['meaning', 'word', 'listening'] as QuizMode[]).map((mode) => {
+        const count = saved.quizCounts?.[mode]
+        return [mode, QUIZ_COUNTS.includes(count ?? -1) ? count! : DEFAULT_SETTINGS.quizCounts[mode]]
+      })) as Record<QuizMode, number>,
     }
-  } catch { settings = { ...DEFAULT_SETTINGS } }
+  } catch { settings = { ...DEFAULT_SETTINGS, quizCounts: { ...DEFAULT_SETTINGS.quizCounts } } }
   const autoPlayControl = $('#setting-auto-play') as HTMLInputElement
   const autoExamplesControl = $('#setting-auto-examples') as HTMLInputElement
   autoPlayControl.checked = settings.autoPlayWord
   autoExamplesControl.checked = settings.autoShowExamples
+  renderSettings()
+  updateQuizModeCounts()
   renderScopeOptions()
+}
+
+function renderSettings() {
+  for (const select of document.querySelectorAll<HTMLSelectElement>('[data-quiz-count]')) {
+    const mode = select.dataset.quizCount as QuizMode
+    select.replaceChildren(...QUIZ_COUNTS.map((count) => {
+      const option = new Option(`${count}문제`, String(count), false, settings.quizCounts[mode] === count)
+      return option
+    }))
+  }
+}
+
+function updateQuizModeCounts() {
+  $('#quiz-meaning-count').textContent = `${settings.quizCounts.meaning}문제 · 일본어 단어의 뜻 찾기`
+  $('#quiz-word-count').textContent = `${settings.quizCounts.word}문제 · 뜻에 맞는 일본어 찾기`
+  $('#quiz-listening-count').textContent = `${settings.quizCounts.listening}문제 · 발음을 듣고 뜻 찾기`
 }
 
 function scopeValue(word: Word, key: ScopeKey) {
@@ -198,7 +256,13 @@ function renderScopeOptions() {
   ]
   for (const { key } of fields) {
     const container = $<HTMLDivElement>(`#scope-${key}`)
-    const values = [...new Set(words.map((word) => scopeValue(word, key)))].sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }))
+    const values = getScopeValues(key).sort((a, b) => {
+      if (key === 'sources') {
+        const aIndex = SOURCE_ORDER.indexOf(a); const bIndex = SOURCE_ORDER.indexOf(b)
+        if (aIndex !== bIndex) return aIndex < 0 ? 1 : bIndex < 0 ? -1 : aIndex - bIndex
+      }
+      return a.localeCompare(b, 'ko', { numeric: true })
+    })
     container.replaceChildren(...values.map((value) => {
       const label = document.createElement('label'); label.className = 'scope-option'
       const input = document.createElement('input'); input.type = 'checkbox'; input.value = value; input.checked = scopeSelection[key].includes(value)
@@ -217,7 +281,7 @@ function renderScopeOptions() {
 function updateScopeSummary() {
   const names: ScopeKey[] = ['sources', 'categories', 'partsOfSpeech']
   const selectedCounts = names.map((key) => scopeSelection[key].length)
-  const totalCount = names.map((key) => new Set(words.map((word) => scopeValue(word, key))).size)
+  const totalCount = names.map((key) => getScopeValues(key).length)
   $('#scope-summary').textContent = `선택된 단어 ${getScopedWords().length.toLocaleString()}개 · 출처 ${selectedCounts[0]}/${totalCount[0]} · 분류 ${selectedCounts[1]}/${totalCount[1]} · 품사 ${selectedCounts[2]}/${totalCount[2]}`
 }
 
@@ -225,16 +289,84 @@ function updateMenuCounts() {
   const scopedWords = getScopedWords()
   const dueCount = scopedWords.filter(isDue).length
   const weakCount = scopedWords.filter(isWeak).length
-  $('#today-tile-copy').textContent = `무작위 ${Math.min(20, scopedWords.length)}개 · 범위 ${scopedWords.length}개`
+  renderDailyProgress()
   $('#review-tile-copy').textContent = `복습 예정 ${dueCount}개 · 취약 ${weakCount}개`
   $('#due-review-copy').textContent = `복습할 단어 ${dueCount}개`
   $('#weak-review-copy').textContent = `어려움 표시 ${weakCount}개`
   updateScopeSummary()
 }
 
-function showHomeSubview(view: 'quiz' | 'review') {
+function localDateKey(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function saveDailySessions() {
+  try { localStorage.setItem(DAILY_SESSIONS_KEY, JSON.stringify(dailySessions)) } catch { $('#status').textContent = '날짜별 학습 기록을 저장하지 못했습니다.' }
+}
+
+function getDailySession(date = new Date()) {
+  const key = localDateKey(date)
+  const scopedWords = getScopedWords()
+  const targetCount = Math.min(20, scopedWords.length)
+  const scopedIds = new Set(scopedWords.map((word) => word.id))
+  const previous = dailySessions[key]
+  const wordIds = [...new Set(previous?.wordIds ?? [])].filter((id) => scopedIds.has(id))
+  const completedIds = [...new Set(previous?.completedIds ?? [])].filter((id) => wordIds.includes(id))
+  const existingIds = new Set(wordIds)
+  const missing = shuffled(scopedWords.filter((word) => !existingIds.has(word.id))).slice(0, Math.max(0, targetCount - wordIds.length))
+  wordIds.push(...missing.map((word) => word.id))
+  const session = { wordIds, completedIds }
+  if (!previous || JSON.stringify(previous) !== JSON.stringify(session)) {
+    dailySessions[key] = session
+    saveDailySessions()
+  }
+  return session
+}
+
+function renderDailyProgress() {
+  const session = getDailySession()
+  const done = session.completedIds.filter((id) => session.wordIds.includes(id)).length
+  const target = session.wordIds.length
+  $('#today-tile-copy').textContent = `${done} / ${target}개 · 날짜별 학습`
+  const copy = $('#daily-progress-copy')
+  if (copy) copy.textContent = target ? `오늘 학습 ${done} / ${target}개${done >= target ? ' · 오늘 목표를 마쳤어요!' : ''}` : '현재 학습 범위에 포함된 단어가 없어요.'
+}
+
+function renderDailyCalendar() {
+  const today = new Date()
+  const year = calendarMonth.getFullYear(); const month = calendarMonth.getMonth()
+  $('#calendar-title').textContent = calendarMonth.toLocaleDateString('ko-KR', { year: 'numeric', month: 'long' })
+  const nextButton = $('#calendar-next') as HTMLButtonElement
+  nextButton.disabled = year === today.getFullYear() && month >= today.getMonth()
+  const blanks: HTMLElement[] = Array.from({ length: new Date(year, month, 1).getDay() }, () => {
+    const blank = document.createElement('span'); blank.className = 'calendar-blank'; blank.setAttribute('aria-hidden', 'true'); return blank
+  })
+  const days = new Date(year, month + 1, 0).getDate()
+  const cells = Array.from({ length: days }, (_, index) => {
+    const date = new Date(year, month, index + 1)
+    const key = localDateKey(date)
+    const session = dailySessions[key]
+    const total = session?.wordIds.length ?? 0
+    const complete = session?.completedIds.filter((id) => session.wordIds.includes(id)).length ?? 0
+    const isToday = key === localDateKey(today)
+    const isFuture = date > new Date(today.getFullYear(), today.getMonth(), today.getDate())
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = `calendar-day${isToday ? ' is-today' : ''}${total > 0 && complete >= total ? ' is-complete' : complete > 0 ? ' is-partial' : ''}${date.getDay() === 0 ? ' is-sunday' : date.getDay() === 6 ? ' is-saturday' : ''}`
+    button.disabled = isFuture
+    button.setAttribute('aria-label', `${month + 1}월 ${index + 1}일${isToday ? ', 오늘' : ''}${total ? `, ${complete}/${total}개 학습` : ''}`)
+    const status = total && complete >= total ? '✓' : complete ? '•' : ''
+    button.innerHTML = `<span>${index + 1}</span><small>${status}</small>`
+    button.addEventListener('click', () => startStudy('today', date))
+    return button
+  })
+  dailyCalendarGrid.replaceChildren(...blanks, ...cells)
+}
+
+function showHomeSubview(view: 'calendar' | 'quiz' | 'review') {
   homeMenu.hidden = true
   homeSubview.hidden = false
+  dailyCalendarPanel.hidden = view !== 'calendar'
   quizModes.hidden = view !== 'quiz'
   reviewModes.hidden = view !== 'review'
 }
@@ -247,14 +379,14 @@ function renderCard() {
   document.querySelector('.mark-controls')!.toggleAttribute('hidden', !hasCards)
   emptyState.toggleAttribute('hidden', hasCards)
   if (!word) {
-    $('#empty-title').textContent = deck.length ? '이번 세션을 마쳤어요' : '복습할 단어가 없어요'
+    $('#empty-title').textContent = deck.length ? '이번 세션을 마쳤어요' : studyMode === 'today' ? '학습할 단어가 없어요' : '복습할 단어가 없어요'
     $('#empty-message').textContent = deck.length
       ? '좋아요! 다음에 다시 랜덤 단어를 만나봐요.'
-      : studyMode === 'review' ? '아직 복습 시간이 된 단어가 없어요.' : '아직 어려움으로 표시한 단어가 없어요.'
+      : studyMode === 'today' ? '학습 범위를 확인해 주세요.' : studyMode === 'review' ? '아직 복습 시간이 된 단어가 없어요.' : '아직 어려움으로 표시한 단어가 없어요.'
     return
   }
   $('#counter').textContent = `${String(cardIndex + 1).padStart(2, '0')} / ${deck.length}`
-  $('#group-label').textContent = studyMode === 'today' ? '랜덤 단어 학습' : studyMode === 'review' ? '스마트 복습' : '취약 단어'
+  $('#group-label').textContent = studyMode === 'today' ? `${localDateKey(activeStudyDate)} · 랜덤 단어` : studyMode === 'review' ? '스마트 복습' : '취약 단어'
   $('#word').textContent = word.word
   fitWordToCard()
   $('#reading').textContent = word.reading
@@ -264,10 +396,11 @@ function renderCard() {
   $('#meaning').textContent = word.meaning
   $('#part-of-speech').textContent = word.partOfSpeech
   $('#back-pos').textContent = word.partOfSpeech
-  const importanceLabel = word.importance === 1 ? 'A · 중요' : word.importance === 2 ? 'B · 보통' : word.importance === 3 ? 'C · 낮음' : ''
+  const importanceLabel = word.importance ? `중요도 ${word.importance}` : ''
   const importance = $('#importance')
   importance.textContent = importanceLabel
-  importance.className = `importance${word.importance ? ` importance-${word.importance}` : ''}`
+  const importanceLevel = (word.importance ?? 0) >= 10 ? 'high' : (word.importance ?? 0) >= 5 ? 'medium' : 'low'
+  importance.className = `importance${word.importance ? ` importance-${importanceLevel}` : ''}`
   importance.toggleAttribute('hidden', !importanceLabel)
   flashcard.classList.toggle('is-revealed', revealed)
   flashcard.setAttribute('aria-expanded', String(revealed))
@@ -329,29 +462,42 @@ function speakJapaneseText(text: string) {
   window.speechSynthesis.speak(utterance)
 }
 
-function startStudy(mode: StudyMode = 'today') {
+function startStudy(mode: StudyMode = 'today', studyDate = new Date()) {
   studyMode = mode
   const scopedWords = getScopedWords()
-  const pool = mode === 'today' ? scopedWords : scopedWords.filter(mode === 'review' ? isDue : isWeak)
-  deck = shuffled(pool).slice(0, 20)
-  cardIndex = 0; revealed = false; examplesVisible = settings.autoShowExamples
+  activeStudyDate = studyDate
+  if (mode === 'today') {
+    activeDailySession = getDailySession(studyDate)
+    const wordsById = new Map(scopedWords.map((word) => [word.id, word]))
+    deck = activeDailySession.wordIds.flatMap((id) => wordsById.has(id) ? [wordsById.get(id)!] : [])
+    const nextIndex = deck.findIndex((word) => !activeDailySession!.completedIds.includes(word.id))
+    cardIndex = nextIndex < 0 ? deck.length : nextIndex
+  } else {
+    activeDailySession = null
+    const pool = scopedWords.filter(mode === 'review' ? isDue : isWeak)
+    deck = shuffled(pool).slice(0, 20)
+    cardIndex = 0
+  }
+  revealed = false; examplesVisible = settings.autoShowExamples
   home.hidden = true; quiz.hidden = true; study.hidden = false
-  $('#study-heading').textContent = mode === 'today' ? '오늘의 단어 학습' : mode === 'review' ? '스마트 복습' : '취약 단어 복습'
+  $('#study-heading').textContent = mode === 'today' ? `${localDateKey(studyDate)} 단어 학습` : mode === 'review' ? '스마트 복습' : '취약 단어 복습'
   renderCard()
   if (deck[0] && settings.autoPlayWord) speakJapaneseText(deck[0].reading || deck[0].word)
 }
 
-function makeQuestions(mode: QuizMode): Question[] {
+function makeQuestions(mode: QuizMode, questionCount: number): Question[] {
   const scopedWords = getScopedWords()
-  const pool = shuffled(scopedWords).slice(0, 20)
+  const pool = shuffled(scopedWords).slice(0, questionCount)
   return pool.map((answer) => {
-    const distractors = shuffled(scopedWords.filter((word) => word.id !== answer.id && (mode === 'meaning' ? word.meaning !== answer.meaning : word.word !== answer.word))).slice(0, 3)
+    const distractors = shuffled(scopedWords.filter((word) => word.id !== answer.id && (mode === 'word' ? word.word !== answer.word : word.meaning !== answer.meaning))).slice(0, 3)
     return { answer, options: shuffled([answer, ...distractors]) }
   }).filter((question) => question.options.length > 1)
 }
 
 function startQuiz(mode: QuizMode) {
-  quizMode = mode; questions = makeQuestions(mode); answers = Array(questions.length).fill(null); quizIndex = 0; quizDone = false
+  const available = getScopedWords().length
+  if (available < 2) { $('#status').textContent = '현재 학습 범위에 퀴즈를 만들 단어가 2개 이상 필요해요.'; return }
+  quizMode = mode; questions = makeQuestions(mode, Math.min(settings.quizCounts[mode], available)); answers = Array(questions.length).fill(null); quizIndex = 0; quizDone = false
   home.hidden = true; study.hidden = true; quiz.hidden = false
   renderQuiz(true)
 }
@@ -376,8 +522,8 @@ function renderQuiz(announceListening = false) {
   review.replaceChildren(...(missed.length ? missed.map(({ q, selected }) => {
       const item = document.createElement('article'); item.className = 'review-item'
       const title = document.createElement('strong'); title.textContent = `${q.answer.word} (${q.answer.reading})`
-      const your = document.createElement('p'); your.textContent = `내 답: ${selected ? (quizMode === 'meaning' ? selected.meaning : selected.word) : '선택하지 않음'}`
-      const correctAnswer = document.createElement('p'); correctAnswer.textContent = `정답: ${quizMode === 'meaning' ? q.answer.meaning : `${q.answer.word} (${q.answer.reading})`}`
+      const your = document.createElement('p'); your.textContent = `내 답: ${selected ? (quizMode === 'word' ? selected.word : selected.meaning) : '선택하지 않음'}`
+      const correctAnswer = document.createElement('p'); correctAnswer.textContent = `정답: ${quizMode === 'word' ? `${q.answer.word} (${q.answer.reading})` : q.answer.meaning}`
       item.append(title, your, correctAnswer); return item
     }) : [Object.assign(document.createElement('p'), { className: 'perfect-message', textContent: '모두 맞혔어요! 멋져요 ✦' })]))
     return
@@ -388,15 +534,15 @@ function renderQuiz(announceListening = false) {
   $('#quiz-title').textContent = title
   $('#quiz-counter').textContent = `${quizIndex + 1} / ${questions.length}`
   $('#quiz-total').textContent = `${questions.length}문제 · 선택 범위 랜덤`
-  $('#quiz-instruction').textContent = quizMode === 'meaning' ? '일본어 단어의 뜻을 고르세요.' : quizMode === 'word' ? '뜻에 맞는 일본어 단어를 고르세요.' : '발음을 듣고 해당하는 일본어 단어를 고르세요.'
-  $('#question').textContent = quizMode === 'meaning' ? `${question.answer.word}　${question.answer.reading}` : quizMode === 'word' ? question.answer.meaning : '단어를 듣고 보기에서 골라보세요.'
+  $('#quiz-instruction').textContent = quizMode === 'meaning' ? '일본어 단어의 뜻을 고르세요.' : quizMode === 'word' ? '뜻에 맞는 일본어 단어를 고르세요.' : '발음을 듣고 해당하는 뜻을 고르세요.'
+  $('#question').textContent = quizMode === 'meaning' ? `${question.answer.word}　${question.answer.reading}` : quizMode === 'word' ? question.answer.meaning : '단어를 듣고 뜻을 골라보세요.'
   const listenAgain = $('#listen-again') as HTMLButtonElement
   listenAgain.hidden = quizMode !== 'listening'
   if (announceListening && quizMode === 'listening') speakQuizQuestion()
   const picked = answers[quizIndex]
   $('#options').replaceChildren(...question.options.map((option) => {
     const button = document.createElement('button'); button.className = `quiz-option${picked === option.id ? ' is-selected' : ''}`; button.type = 'button'
-    button.textContent = quizMode === 'meaning' ? option.meaning : `${option.word}　${option.reading}`
+    button.textContent = quizMode === 'word' ? `${option.word}　${option.reading}` : option.meaning
     button.addEventListener('click', () => { answers[quizIndex] = option.id; renderQuiz() })
     return button
   }))
@@ -406,7 +552,7 @@ function renderQuiz(announceListening = false) {
 
 function goHome() {
   home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true
-  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true
+  homeMenu.hidden = false; homeSubview.hidden = true; dailyCalendarPanel.hidden = true; quizModes.hidden = true; reviewModes.hidden = true
   setActiveNav('nav-home')
   updateMenuCounts()
 }
@@ -433,7 +579,12 @@ function showSettingsPage() {
 $('#nav-home').addEventListener('click', goHome)
 $('#nav-scope').addEventListener('click', showScopePage)
 $('#nav-settings').addEventListener('click', showSettingsPage)
-$('#tile-today').addEventListener('click', () => startStudy('today'))
+$('#tile-today').addEventListener('click', () => {
+  const now = new Date(); calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1)
+  renderDailyProgress(); renderDailyCalendar(); showHomeSubview('calendar')
+})
+$('#calendar-prev').addEventListener('click', () => { calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1); renderDailyCalendar() })
+$('#calendar-next').addEventListener('click', () => { calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1); renderDailyCalendar() })
 $('#tile-quiz').addEventListener('click', () => showHomeSubview('quiz'))
 $('#tile-review').addEventListener('click', () => showHomeSubview('review'))
 $('#subview-back').addEventListener('click', goHome)
@@ -454,6 +605,12 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-scope-a
 }
 $('#setting-auto-play').addEventListener('change', (event) => { settings.autoPlayWord = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
 $('#setting-auto-examples').addEventListener('change', (event) => { settings.autoShowExamples = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
+for (const select of document.querySelectorAll<HTMLSelectElement>('[data-quiz-count]')) {
+  select.addEventListener('change', () => {
+    settings.quizCounts[select.dataset.quizCount as QuizMode] = Number(select.value)
+    saveSettings(); updateQuizModeCounts()
+  })
+}
 $('#back-home').addEventListener('click', goHome)
 $('#empty-home').addEventListener('click', goHome)
 flashcard.addEventListener('click', () => { if (deck[cardIndex]) { revealed = !revealed; renderCard() } })
@@ -465,8 +622,14 @@ $('#speak').addEventListener('click', () => {
 document.querySelectorAll<HTMLButtonElement>('[data-mark]').forEach((button) => button.addEventListener('click', () => {
   const word = deck[cardIndex]; if (!word) return
   marks[word.id] = { mark: button.dataset.mark as Mark, at: Date.now() }; saveMarks()
+  if (studyMode === 'today' && activeDailySession) {
+    if (!activeDailySession.completedIds.includes(word.id)) activeDailySession.completedIds.push(word.id)
+    dailySessions[localDateKey(activeStudyDate)] = activeDailySession
+    saveDailySessions()
+  }
   updateMenuCounts()
   cardIndex += 1; revealed = false; examplesVisible = settings.autoShowExamples; renderCard()
+  renderDailyCalendar()
   const nextWord = deck[cardIndex]
   if (nextWord && settings.autoPlayWord) speakJapaneseText(nextWord.reading || nextWord.word)
 }))
@@ -492,6 +655,15 @@ async function initialize() {
       return mark === 'hard' || mark === 'good' || mark === 'perfect' ? [[Number(id), { mark, at: record.at }]] : []
     }))
   } catch { marks = {} }
+  try {
+    const stored = JSON.parse(localStorage.getItem(DAILY_SESSIONS_KEY) ?? '{}') as Record<string, Partial<DailySession>>
+    dailySessions = Object.fromEntries(Object.entries(stored).flatMap(([key, session]) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || !Array.isArray(session?.wordIds) || !Array.isArray(session?.completedIds)) return []
+      const wordIds = [...new Set(session.wordIds.filter((id): id is number => Number.isInteger(id)))]
+      const completedIds = [...new Set(session.completedIds.filter((id): id is number => Number.isInteger(id) && wordIds.includes(id)))]
+      return [[key, { wordIds, completedIds }]]
+    }))
+  } catch { dailySessions = {} }
   loadUserSettings()
   updateMenuCounts()
   window.setTimeout(() => $('#opening').classList.add('opening-done'), 1400)
