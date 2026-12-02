@@ -27,6 +27,8 @@ type DailySession = { wordIds: number[]; completedIds: number[] }
 type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; quizCounts: Record<QuizMode, number> }
 type QuizHistoryEntry = { id: string; mode: QuizMode; completedAt: string; score: number; total: number }
 type GameState = { totalXp: number; attendanceDays: string[]; wordMissionDays: string[]; quizMissionDays: string[]; quizAnswersByDay: Record<string, number> }
+type JpopSong = { id: string; artist: string; title: string; lyrics: string[] }
+type JpopData = { version?: number; songs: JpopSong[] }
 
 const MARKS_KEY = 'iinwha-jlpt.learning-marks.v1'
 const SCOPE_KEY = 'iinwha-jlpt.learning-scope.v1'
@@ -62,7 +64,7 @@ root.innerHTML = `
           <button id="tile-today" class="home-tile tile-today" type="button"><span class="tile-icon">📖</span><span class="tile-title">오늘의 단어 학습</span><small id="today-tile-copy">랜덤 단어 20개</small></button>
           <button id="tile-quiz" class="home-tile tile-quiz" type="button"><span class="tile-icon">✦</span><span class="tile-title">퀴즈 도전</span><small>세 가지 방식으로 풀기</small></button>
           <button id="tile-review" class="home-tile tile-review" type="button"><span class="tile-icon">↻</span><span class="tile-title">복습 세션</span><small id="review-tile-copy">복습할 단어 불러오는 중</small></button>
-          <button id="tile-story" class="home-tile tile-story" type="button"><span class="tile-icon">✧</span><span class="tile-title">마법 이야기 만들기</span><small>배운 단어로 이야기 만들기</small></button>
+          <button id="tile-jpop" class="home-tile tile-jpop" type="button"><span class="tile-icon">♫</span><span class="tile-title">JPOP 가사</span><small>가수와 노래를 골라 가사 읽기</small></button>
         </div>
         <p class="home-note">학습 결과는 이 브라우저에 저장돼요.</p>
       </div>
@@ -91,6 +93,13 @@ root.innerHTML = `
           </div>
         </section>
       </div>
+    </section>
+    <section id="jpop-view" class="jpop-view page-view" hidden>
+      <button id="jpop-home" class="back-button" type="button">← 메인 메뉴</button>
+      <div class="intro"><p class="eyebrow">JAPANESE POP</p><h1>JPOP 가사</h1><p class="subtitle">가수와 노래를 선택해 가사를 읽어 보세요.</p></div>
+      <section class="jpop-picker"><label for="jpop-artist">가수</label><select id="jpop-artist"><option value="">가수를 선택해 주세요</option></select><label for="jpop-song">노래 제목</label><select id="jpop-song" disabled><option value="">먼저 가수를 선택해 주세요</option></select><p id="jpop-song-count" class="jpop-song-count"></p></section>
+      <section id="jpop-lyrics-panel" class="jpop-lyrics-panel" hidden><div class="jpop-lyrics-heading"><p id="jpop-lyrics-artist"></p><h2 id="jpop-lyrics-title"></h2></div><pre id="jpop-lyrics" class="jpop-lyrics"></pre></section>
+      <p id="jpop-status" class="jpop-status" aria-live="polite"></p>
     </section>
     <section id="story-view" class="story-view" hidden>
       <div class="story-page-heading"><button id="story-home" class="back-button" type="button">← 메인 메뉴</button><h1>마법 이야기 만들기</h1></div>
@@ -164,6 +173,8 @@ const emptyState = $('#empty-state')
 const quizPlay = $('#quiz-play')
 const quizResult = $('#quiz-result')
 const storyView = $('#story-view')
+const jpopView = $('#jpop-view')
+const jpopLyricsPanel = $('#jpop-lyrics-panel')
 const storyCreatePanel = $('#story-create-panel')
 const storyListPanel = $('#story-list-panel')
 const storyReadingPanel = $('#story-reading-panel')
@@ -204,6 +215,7 @@ let currentStorySaved = false
 let currentStoryReturn: 'create' | 'list' = 'create'
 let currentDetailWord: Word | null = null
 let storyWordLimit = 80
+let jpopSongs: JpopSong[] = []
 
 function saveMarks() { try { localStorage.setItem(MARKS_KEY, JSON.stringify(marks)) } catch { $('#status').textContent = '학습 기록을 저장하지 못했습니다.' } }
 function saveScope() { try { localStorage.setItem(SCOPE_KEY, JSON.stringify(scopeSelection)) } catch { $('#status').textContent = '학습 범위를 저장하지 못했습니다.' } }
@@ -565,12 +577,6 @@ function showStoryTab(tab: 'create' | 'list') {
   else renderStoryList()
 }
 
-function showStoryPage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = false
-  setActiveNav('nav-home')
-  populateStoryCategories(); renderSelectedStoryWords(); showStoryTab('create')
-}
-
 function storyRequestFromForm(): StoryGenerationRequest {
   const selected = [...selectedStoryWordIds].map((id) => words.find((word) => word.id === id)).filter((word): word is Word => Boolean(word))
   if (selected.length < 3) throw new Error('이야기를 만들려면 단어를 최소 3개 선택해 주세요.')
@@ -688,6 +694,38 @@ function regenerateCurrentStory() {
 function backFromStoryReader() {
   if (currentStoryReturn === 'list') showStoryTab('list')
   else showStoryTab('create')
+}
+
+function renderJpopArtistOptions() {
+  const artistSelect = $('#jpop-artist') as HTMLSelectElement
+  const artists = [...new Set(jpopSongs.map((song) => song.artist))].sort((a, b) => a.localeCompare(b, 'ja'))
+  artistSelect.replaceChildren(new Option('가수를 선택해 주세요', ''), ...artists.map((artist) => new Option(artist, artist)))
+  $('#jpop-song-count').textContent = `${artists.length}명 · ${jpopSongs.length}곡`
+}
+
+function renderJpopSongOptions() {
+  const artist = ($('#jpop-artist') as HTMLSelectElement).value
+  const songSelect = $('#jpop-song') as HTMLSelectElement
+  const songs = jpopSongs.filter((song) => song.artist === artist)
+  songSelect.replaceChildren(new Option(artist ? '노래를 선택해 주세요' : '먼저 가수를 선택해 주세요', ''), ...songs.map((song) => new Option(song.title, song.id)))
+  songSelect.disabled = songs.length === 0
+  $('#jpop-song-count').textContent = artist ? `${artist} · ${songs.length}곡` : `${new Set(jpopSongs.map((song) => song.artist)).size}명 · ${jpopSongs.length}곡`
+  jpopLyricsPanel.hidden = true
+}
+
+function renderJpopLyrics() {
+  const song = jpopSongs.find((item) => item.id === ($('#jpop-song') as HTMLSelectElement).value)
+  if (!song) { jpopLyricsPanel.hidden = true; return }
+  $('#jpop-lyrics-artist').textContent = song.artist
+  $('#jpop-lyrics-title').textContent = song.title
+  $('#jpop-lyrics').textContent = song.lyrics.join('\n')
+  jpopLyricsPanel.hidden = false
+}
+
+function showJpopPage() {
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = false
+  $('#jpop-status').textContent = jpopSongs.length ? '' : '표시할 가사가 없어요. 데이터 파일을 확인해 주세요.'
+  renderJpopArtistOptions(); renderJpopSongOptions(); setActiveNav('nav-home')
 }
 
 function getDailySession(date = new Date()) {
@@ -947,7 +985,7 @@ function renderQuiz(announceListening = false) {
 }
 
 function goHome() {
-  home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true
+  home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true
   homeMenu.hidden = false; homeSubview.hidden = true; dailyCalendarPanel.hidden = true; quizModes.hidden = true; reviewModes.hidden = true
   homeGoal.hidden = false; learningDashboard.hidden = false
   setActiveNav('nav-home')
@@ -964,18 +1002,22 @@ function setActiveNav(id: string) {
 }
 
 function showScopePage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; settingsView.hidden = true; storyView.hidden = true; scopeView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; scopeView.hidden = false
   renderScopeOptions(); setActiveNav('nav-scope')
 }
 
 function showSettingsPage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; storyView.hidden = true; settingsView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; storyView.hidden = true; jpopView.hidden = true; settingsView.hidden = false
   setActiveNav('nav-settings')
 }
 
 $('#nav-home').addEventListener('click', goHome)
 $('#nav-scope').addEventListener('click', showScopePage)
 $('#nav-settings').addEventListener('click', showSettingsPage)
+$('#tile-jpop').addEventListener('click', showJpopPage)
+$('#jpop-home').addEventListener('click', goHome)
+$('#jpop-artist').addEventListener('change', renderJpopSongOptions)
+$('#jpop-song').addEventListener('change', renderJpopLyrics)
 $('#level-trigger').addEventListener('click', () => ($('#level-dialog') as HTMLDialogElement).showModal())
 $('#level-dialog-close').addEventListener('click', () => ($('#level-dialog') as HTMLDialogElement).close())
 $('#level-dialog').addEventListener('click', (event) => { if (event.target === $('#level-dialog')) ($('#level-dialog') as HTMLDialogElement).close() })
@@ -996,7 +1038,6 @@ $('#calendar-prev').addEventListener('click', () => { calendarMonth = new Date(c
 $('#calendar-next').addEventListener('click', () => { calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1); renderDailyCalendar() })
 $('#tile-quiz').addEventListener('click', () => showHomeSubview('quiz'))
 $('#tile-review').addEventListener('click', () => showHomeSubview('review'))
-$('#tile-story').addEventListener('click', showStoryPage)
 $('#subview-back').addEventListener('click', goHome)
 $('#story-home').addEventListener('click', goHome)
 $('#story-tab-create').addEventListener('click', () => showStoryTab('create'))
@@ -1066,11 +1107,15 @@ $('#quiz-next').addEventListener('click', () => { if (answers[quizIndex] === nul
 
 async function initialize() {
   window.addEventListener('resize', fitWordToCard)
-  const [wordResponse, exampleResponse] = await Promise.all([fetch(`${import.meta.env.BASE_URL}assets/4f8c2a91.bin`), fetch(`${import.meta.env.BASE_URL}assets/b731e0d4.bin`)] )
+  const [wordResponse, exampleResponse, jpopResponse] = await Promise.all([fetch(`${import.meta.env.BASE_URL}assets/4f8c2a91.bin`), fetch(`${import.meta.env.BASE_URL}assets/b731e0d4.bin`), fetch(`${import.meta.env.BASE_URL}assets/7ce30b1a.bin`)])
   if (!wordResponse.ok || !exampleResponse.ok) throw new Error('단어 데이터를 불러오지 못했습니다. DAT 파일을 public 폴더에 확인해 주세요.')
   const [wordData, exampleData] = await Promise.all([decodeData<Word>(wordResponse), decodeData<Example>(exampleResponse)])
   if (!Array.isArray(wordData.items) || wordData.items.length === 0) throw new Error('단어 데이터가 비어 있습니다.')
   words = wordData.items
+  if (jpopResponse.ok) {
+    const jpopData = await decodeJpopData(jpopResponse)
+    jpopSongs = Array.isArray(jpopData.songs) ? jpopData.songs.filter((song) => song && typeof song.id === 'string' && typeof song.artist === 'string' && typeof song.title === 'string' && Array.isArray(song.lyrics)).map((song) => ({ ...song, lyrics: song.lyrics.map((line) => String(line ?? '')) })) : []
+  } else $('#jpop-status').textContent = 'JPOP 가사 데이터를 불러오지 못했습니다.'
   examplesById = new Map<number, Example[]>()
   for (const example of exampleData.items ?? []) examplesById.set(example.id, [...(examplesById.get(example.id) ?? []), example])
   try {
@@ -1104,6 +1149,14 @@ async function decodeData<T>(response: Response): Promise<Data<T>> {
   for (let index = 0; index < packed.length; index++) packed[index] ^= key[index % key.length]
   const stream = new Blob([packed.buffer as ArrayBuffer]).stream().pipeThrough(new DecompressionStream('gzip'))
   return JSON.parse(await new Response(stream).text()) as Data<T>
+}
+
+async function decodeJpopData(response: Response): Promise<JpopData> {
+  const packed = new Uint8Array(await response.arrayBuffer())
+  const key = new TextEncoder().encode('jpop-lyrics-local-v1')
+  for (let index = 0; index < packed.length; index++) packed[index] ^= key[index % key.length]
+  const stream = new Blob([packed.buffer as ArrayBuffer]).stream().pipeThrough(new DecompressionStream('gzip'))
+  return JSON.parse(await new Response(stream).text()) as JpopData
 }
 
 initialize().catch((error: unknown) => {
