@@ -21,12 +21,16 @@ type StudyMode = 'today' | 'review' | 'weak'
 type Question = { answer: Word; options: Word[] }
 type DailySession = { wordIds: number[]; completedIds: number[] }
 type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; quizCounts: Record<QuizMode, number> }
+type QuizHistoryEntry = { id: string; mode: QuizMode; completedAt: string; score: number; total: number }
+type GameState = { totalXp: number; attendanceDays: string[]; wordMissionDays: string[]; quizMissionDays: string[]; quizAnswersByDay: Record<string, number> }
 
 const MARKS_KEY = 'iinwha-jlpt.learning-marks.v1'
 const SCOPE_KEY = 'iinwha-jlpt.learning-scope.v1'
 const SCOPE_DEFAULT_MIGRATION_KEY = 'iinwha-jlpt.scope-defaults-v2'
 const SETTINGS_KEY = 'iinwha-jlpt.settings.v1'
 const DAILY_SESSIONS_KEY = 'iinwha-jlpt.daily-sessions.v1'
+const QUIZ_HISTORY_KEY = 'iinwha-jlpt.quiz-history.v1'
+const GAME_STATE_KEY = 'iinwha-jlpt.game-state.v1'
 const delays: Record<Mark, number> = { hard: 10 * 60_000, good: 24 * 60 * 60_000, perfect: Infinity }
 const QUIZ_COUNTS = [5, 10, 15, 20, 25, 30]
 const SOURCE_ORDER = ['한끝 기출', '한끝 예상', '알짜 보카']
@@ -34,6 +38,7 @@ const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: fa
 const root = document.querySelector<HTMLDivElement>('#app')!
 const openingNames = ['倉木麻衣', '天野愛', 'ベルダンディー']
 const openingName = openingNames[Math.floor(Math.random() * openingNames.length)]
+const headerName = openingNames[Math.floor(Math.random() * openingNames.length)]
 
 root.innerHTML = `
   <section id="opening" class="opening" aria-label="이인화와 ${openingName}의 JLPT 시작 화면">
@@ -43,9 +48,11 @@ root.innerHTML = `
     </div>
   </section>
   <main class="shell">
-    <header class="topbar"><a class="brand" href="./"><span class="brand-mark">日</span> 이인화의 JLPT 단어 암기장</a></header>
+    <header class="topbar"><a class="brand" href="./"><span class="brand-mark">日</span> 이인화의 JLPT 단어 암기장</a><div class="topbar-actions"><button id="level-trigger" class="level-trigger" type="button" aria-label="레벨과 경험치 확인" aria-haspopup="dialog"><span id="level-trigger-title">Lv. 1 초보</span><span class="mini-xp-track"><i id="level-trigger-fill"></i></span><small id="level-trigger-xp">0 / 50 XP</small></button><img class="header-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /></div></header>
+    <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /><p class="eyebrow">MY JLPT JOURNEY</p><h2 id="level-dialog-title">레벨 1 · 초보</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 20개 학습하기 <b>+20 XP</b></p><p>퀴즈 20문제 풀기 <b>+20 XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p></section></dialog>
     <section id="home" class="home-view">
       <div class="intro"><p class="eyebrow">JAPANESE VOCABULARY</p><h1>오늘은 어떤 공부를 해볼까요?</h1><p class="subtitle">원하는 학습을 골라 바로 시작해요.</p></div>
+      <section class="daily-goal" aria-label="오늘의 학습 목표"><div class="goal-heading"><h2>오늘의 학습 목표</h2><span id="goal-count">0 / 20개</span></div><div id="goal-track" class="goal-track" role="progressbar" aria-label="오늘 학습한 단어" aria-valuemin="0" aria-valuemax="20" aria-valuenow="0"><span id="goal-fill"></span></div><p id="goal-caption">오늘의 단어를 학습해 목표를 채워 보세요.</p></section>
       <div id="home-menu">
         <div class="home-tiles" aria-label="학습 메뉴">
           <button id="tile-today" class="home-tile tile-today" type="button"><span class="tile-icon">📖</span><span class="tile-title">오늘의 단어 학습</span><small id="today-tile-copy">랜덤 단어 20개</small></button>
@@ -55,6 +62,7 @@ root.innerHTML = `
         </div>
         <p class="home-note">학습 결과는 이 브라우저에 저장돼요.</p>
       </div>
+      <section class="learning-dashboard"><div class="dashboard-heading"><h2>이번 주 학습 기록</h2><button id="learned-summary-toggle" type="button" aria-expanded="false">학습한 단어 <strong id="learned-total">0개</strong>⌄</button></div><div id="weekly-chart" class="weekly-chart" aria-label="이번 주 요일별 학습 단어 수"></div><section id="daily-history" class="history-panel" hidden><div id="daily-history-list" class="history-list"></div></section><div class="dashboard-heading recent-heading"><h2>최근 퀴즈</h2><button id="quiz-summary-toggle" type="button" aria-expanded="false">전체 기록⌄</button></div><div id="dashboard-recent-quizzes" class="dashboard-recent-quizzes"></div><section id="quiz-history" class="history-panel" hidden><div id="recent-quiz-history" class="history-list"></div></section></section>
       <div id="home-subview" hidden>
         <button id="subview-back" class="back-button" type="button">← 메인 메뉴</button>
         <section id="daily-calendar" class="menu-panel daily-calendar-panel" hidden>
@@ -100,6 +108,7 @@ root.innerHTML = `
         <label class="setting-row"><span><strong>단어 고르기</strong></span><select data-quiz-count="word" aria-label="단어 고르기 문제 수"></select></label>
         <label class="setting-row"><span><strong>듣기 퀴즈</strong></span><select data-quiz-count="listening" aria-label="듣기 퀴즈 문제 수"></select></label>
       </section>
+      <section class="settings-group reset-group"><h2>학습 데이터 초기화</h2><p class="subtitle">초기화한 기록은 복구할 수 없어요.</p><button class="reset-button" data-reset="marks" type="button">단어 학습 데이터 초기화</button><button class="reset-button" data-reset="daily" type="button">오늘의 단어 학습 초기화</button><button class="reset-button" data-reset="quiz" type="button">퀴즈 이력 초기화</button><button class="reset-button reset-all" data-reset="all" type="button">전체 데이터 초기화</button></section>
     </section>
     <section id="study" class="study-view" hidden>
       <button id="back-home" class="back-button" type="button">← 메인 메뉴</button>
@@ -154,6 +163,9 @@ let questions: Question[] = []
 let answers: Array<number | null> = []
 let quizIndex = 0
 let quizDone = false
+let quizResultProcessed = false
+let quizHistory: QuizHistoryEntry[] = []
+let gameState: GameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], quizAnswersByDay: {} }
 
 function saveMarks() { try { localStorage.setItem(MARKS_KEY, JSON.stringify(marks)) } catch { $('#status').textContent = '학습 기록을 저장하지 못했습니다.' } }
 function saveScope() { try { localStorage.setItem(SCOPE_KEY, JSON.stringify(scopeSelection)) } catch { $('#status').textContent = '학습 범위를 저장하지 못했습니다.' } }
@@ -294,6 +306,8 @@ function updateMenuCounts() {
   $('#due-review-copy').textContent = `복습할 단어 ${dueCount}개`
   $('#weak-review-copy').textContent = `어려움 표시 ${weakCount}개`
   updateScopeSummary()
+  renderDailyGoal()
+  renderDashboard()
 }
 
 function localDateKey(date = new Date()) {
@@ -302,6 +316,147 @@ function localDateKey(date = new Date()) {
 
 function saveDailySessions() {
   try { localStorage.setItem(DAILY_SESSIONS_KEY, JSON.stringify(dailySessions)) } catch { $('#status').textContent = '날짜별 학습 기록을 저장하지 못했습니다.' }
+}
+
+function saveGameState() {
+  try { localStorage.setItem(GAME_STATE_KEY, JSON.stringify(gameState)) } catch { $('#status').textContent = '경험치 정보를 저장하지 못했습니다.' }
+}
+
+function loadGameState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(GAME_STATE_KEY) ?? '{}') as Partial<GameState>
+    gameState = {
+      totalXp: Number.isFinite(saved.totalXp) ? Math.max(0, Math.floor(saved.totalXp!)) : 0,
+      attendanceDays: Array.isArray(saved.attendanceDays) ? saved.attendanceDays.filter((date): date is string => typeof date === 'string') : [],
+      wordMissionDays: Array.isArray(saved.wordMissionDays) ? saved.wordMissionDays.filter((date): date is string => typeof date === 'string') : [],
+      quizMissionDays: Array.isArray(saved.quizMissionDays) ? saved.quizMissionDays.filter((date): date is string => typeof date === 'string') : [],
+      quizAnswersByDay: saved.quizAnswersByDay && typeof saved.quizAnswersByDay === 'object' ? saved.quizAnswersByDay : {},
+    }
+  } catch { gameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], quizAnswersByDay: {} } }
+}
+
+function awardXp(amount: number) {
+  gameState.totalXp = Math.max(0, gameState.totalXp + amount)
+  saveGameState(); renderGameProfile()
+}
+
+function claimDailyMission(key: 'attendanceDays' | 'wordMissionDays' | 'quizMissionDays', xp: number) {
+  const today = localDateKey()
+  if (gameState[key].includes(today)) return
+  gameState[key].push(today)
+  awardXp(xp)
+}
+
+function levelInfo() {
+  let level = 1
+  let progressXp = gameState.totalXp
+  let nextLevelXp = 50
+  while (progressXp >= nextLevelXp) { progressXp -= nextLevelXp; level += 1; nextLevelXp = level * 50 }
+  const title = level >= 20 ? '마스터' : level >= 11 ? '숙련' : level >= 6 ? '견습' : '초보'
+  return { level, title, progressXp, nextLevelXp }
+}
+
+function renderGameProfile() {
+  const { level, title, progressXp, nextLevelXp } = levelInfo()
+  $('#level-trigger-title').textContent = `Lv. ${level} ${title}`
+  $('#level-trigger-xp').textContent = `${progressXp} / ${nextLevelXp} XP`
+  $('#level-trigger-fill').style.width = `${Math.min(100, progressXp / nextLevelXp * 100)}%`
+  $('#level-dialog-title').textContent = `레벨 ${level} · ${title}`
+  $('#level-dialog-total').textContent = `누적 경험치 ${gameState.totalXp} XP`
+  $('#level-dialog-progress').textContent = `다음 레벨까지 ${nextLevelXp - progressXp} XP (${progressXp} / ${nextLevelXp})`
+  const fill = $('#level-dialog-fill')
+  fill.style.width = `${Math.min(100, progressXp / nextLevelXp * 100)}%`
+  fill.parentElement?.setAttribute('aria-valuemax', String(nextLevelXp))
+  fill.parentElement?.setAttribute('aria-valuenow', String(progressXp))
+}
+
+function renderDailyGoal() {
+  const today = getDailySession()
+  const completed = today.completedIds.filter((id) => today.wordIds.includes(id)).length
+  const count = Math.min(20, completed)
+  $('#goal-count').textContent = `${count} / 20개`
+  $('#goal-fill').style.width = `${count * 5}%`
+  $('#goal-track').setAttribute('aria-valuenow', String(count))
+  $('#goal-caption').textContent = count >= 20 ? '오늘의 학습 목표를 달성했어요! 멋져요.' : `오늘 ${20 - count}개를 더 학습하면 목표를 달성해요.`
+  if (count >= 20) claimDailyMission('wordMissionDays', 20)
+}
+
+function formatHistoryDate(iso: string) {
+  return new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+function renderDashboard() {
+  const today = new Date()
+  const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7))
+  const days = ['월', '화', '수', '목', '금', '토', '일']
+  const weekly = days.map((day, index) => {
+    const date = new Date(monday); date.setDate(monday.getDate() + index)
+    const session = dailySessions[localDateKey(date)]
+    return { day, date, count: session ? new Set(session.completedIds.filter((id) => session.wordIds.includes(id))).size : 0 }
+  })
+  const weekTotal = weekly.reduce((sum, item) => sum + item.count, 0)
+  $('#learned-total').textContent = `${weekTotal}개`
+  const max = Math.max(1, ...weekly.map((item) => item.count))
+  $('#weekly-chart').replaceChildren(...weekly.map((item) => {
+    const column = document.createElement('div'); column.className = 'week-column'
+    const count = document.createElement('span'); count.className = 'week-count'; count.textContent = String(item.count)
+    const track = document.createElement('div'); track.className = 'week-bar-track'
+    const bar = document.createElement('span'); bar.className = 'week-bar'; bar.style.height = `${item.count ? Math.max(8, item.count / max * 100) : 3}%`; track.append(bar)
+    const label = document.createElement('span'); label.className = 'week-label'; label.textContent = item.day
+    const date = document.createElement('small'); date.textContent = String(item.date.getDate())
+    column.setAttribute('aria-label', `${item.date.toLocaleDateString('ko-KR')}: ${item.count}개 학습`)
+    column.append(count, track, label, date); return column
+  }))
+  const dailyEntries = Object.entries(dailySessions).map(([date, session]) => ({ date, count: new Set(session.completedIds.filter((id) => session.wordIds.includes(id))).size })).filter((item) => item.count > 0).sort((a, b) => b.date.localeCompare(a.date))
+  $('#daily-history-list').replaceChildren(...(dailyEntries.length ? dailyEntries.map((item) => {
+    const row = document.createElement('div'); row.className = 'daily-history-row'
+    const date = document.createElement('span'); date.textContent = new Date(`${item.date}T00:00:00`).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' })
+    const count = document.createElement('strong'); count.textContent = `${item.count}개`; row.append(date, count); return row
+  }) : [Object.assign(document.createElement('p'), { className: 'history-empty', textContent: '아직 학습 기록이 없어요.' })]))
+  const modeLabels: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈' }
+  const validHistory = quizHistory.slice().sort((a, b) => b.completedAt.localeCompare(a.completedAt))
+  $('#dashboard-recent-quizzes').replaceChildren(...(validHistory.length ? validHistory.slice(0, 3).map((item) => {
+    const row = document.createElement('div'); row.className = 'quiz-history-row'
+    const name = document.createElement('strong'); name.textContent = modeLabels[item.mode]
+    const score = document.createElement('span'); score.textContent = `${item.score} / ${item.total}`
+    const date = document.createElement('small'); date.textContent = formatHistoryDate(item.completedAt)
+    row.append(name, score, date); return row
+  }) : [Object.assign(document.createElement('p'), { className: 'history-empty', textContent: '아직 퀴즈 기록이 없어요.' })]))
+  $('#recent-quiz-history').replaceChildren(...(validHistory.length ? validHistory.map((item) => {
+    const row = document.createElement('div'); row.className = 'quiz-history-row'
+    const name = document.createElement('strong'); name.textContent = modeLabels[item.mode]
+    const score = document.createElement('span'); score.textContent = `${item.score} / ${item.total}`
+    const date = document.createElement('small'); date.textContent = formatHistoryDate(item.completedAt)
+    row.append(name, score, date); return row
+  }) : [Object.assign(document.createElement('p'), { className: 'history-empty', textContent: '아직 퀴즈 기록이 없어요.' })]))
+}
+
+function loadQuizHistory() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(QUIZ_HISTORY_KEY) ?? '[]')
+    quizHistory = Array.isArray(saved) ? saved.filter((item): item is QuizHistoryEntry => item && ['meaning', 'word', 'listening'].includes(item.mode) && Number.isFinite(item.score) && Number.isFinite(item.total) && typeof item.completedAt === 'string') : []
+  } catch { quizHistory = [] }
+}
+
+function saveQuizResult() {
+  quizHistory.unshift({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, mode: quizMode, completedAt: new Date().toISOString(), score: questions.reduce((sum, question, index) => sum + Number(answers[index] === question.answer.id), 0), total: questions.length })
+  quizHistory = quizHistory.slice(0, 100)
+  try { localStorage.setItem(QUIZ_HISTORY_KEY, JSON.stringify(quizHistory)) } catch { $('#status').textContent = '퀴즈 이력을 저장하지 못했습니다.' }
+}
+
+function resetLearningData(kind: 'marks' | 'daily' | 'quiz' | 'all') {
+  const labels = { marks: '단어 학습 데이터', daily: '날짜별 단어 학습 기록', quiz: '퀴즈 이력', all: '전체 학습 데이터와 경험치' }
+  if (!window.confirm(`${labels[kind]}을(를) 초기화할까요? 이 작업은 되돌릴 수 없습니다.`)) return
+  if (kind === 'marks' || kind === 'all') { marks = {}; localStorage.removeItem(MARKS_KEY) }
+  if (kind === 'daily' || kind === 'all') { dailySessions = {}; localStorage.removeItem(DAILY_SESSIONS_KEY) }
+  if (kind === 'quiz' || kind === 'all') { quizHistory = []; localStorage.removeItem(QUIZ_HISTORY_KEY) }
+  if (kind === 'all') {
+    gameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], quizAnswersByDay: {} }
+    localStorage.removeItem(GAME_STATE_KEY)
+  }
+  saveMarks(); saveDailySessions(); saveGameState(); updateMenuCounts(); renderGameProfile()
+  $('#status').textContent = `${labels[kind]}을(를) 초기화했습니다.`
 }
 
 function getDailySession(date = new Date()) {
@@ -497,7 +652,7 @@ function makeQuestions(mode: QuizMode, questionCount: number): Question[] {
 function startQuiz(mode: QuizMode) {
   const available = getScopedWords().length
   if (available < 2) { $('#status').textContent = '현재 학습 범위에 퀴즈를 만들 단어가 2개 이상 필요해요.'; return }
-  quizMode = mode; questions = makeQuestions(mode, Math.min(settings.quizCounts[mode], available)); answers = Array(questions.length).fill(null); quizIndex = 0; quizDone = false
+  quizMode = mode; questions = makeQuestions(mode, Math.min(settings.quizCounts[mode], available)); answers = Array(questions.length).fill(null); quizIndex = 0; quizDone = false; quizResultProcessed = false
   home.hidden = true; study.hidden = true; quiz.hidden = false
   renderQuiz(true)
 }
@@ -515,6 +670,14 @@ function renderQuiz(announceListening = false) {
   quizPlay.toggleAttribute('hidden', quizDone); quizResult.toggleAttribute('hidden', !quizDone)
   if (quizDone) {
     const correct = questions.reduce((sum, q, i) => sum + Number(answers[i] === q.answer.id), 0)
+    if (!quizResultProcessed) {
+      awardXp(correct - (questions.length - correct))
+      const today = localDateKey()
+      gameState.quizAnswersByDay[today] = (gameState.quizAnswersByDay[today] ?? 0) + questions.length
+      saveGameState()
+      if (gameState.quizAnswersByDay[today] >= 20) claimDailyMission('quizMissionDays', 20)
+      saveQuizResult(); quizResultProcessed = true; renderDashboard()
+    }
     $('#quiz-score').textContent = `${correct} / ${questions.length}`
     $('#quiz-message').textContent = correct === questions.length ? '완벽해요! 모든 문제를 맞혔어요.' : `${questions.length - correct}개 단어를 다시 확인해 봐요.`
     const missed = questions.flatMap((q, i) => answers[i] === q.answer.id ? [] : [{ q, selected: q.options.find((w) => w.id === answers[i]) }])
@@ -579,6 +742,18 @@ function showSettingsPage() {
 $('#nav-home').addEventListener('click', goHome)
 $('#nav-scope').addEventListener('click', showScopePage)
 $('#nav-settings').addEventListener('click', showSettingsPage)
+$('#level-trigger').addEventListener('click', () => ($('#level-dialog') as HTMLDialogElement).showModal())
+$('#level-dialog-close').addEventListener('click', () => ($('#level-dialog') as HTMLDialogElement).close())
+$('#level-dialog').addEventListener('click', (event) => { if (event.target === $('#level-dialog')) ($('#level-dialog') as HTMLDialogElement).close() })
+$('#learned-summary-toggle').addEventListener('click', () => {
+  const panel = $('#daily-history'); panel.hidden = !panel.hidden
+  $('#learned-summary-toggle').setAttribute('aria-expanded', String(!panel.hidden))
+})
+$('#quiz-summary-toggle').addEventListener('click', () => {
+  const panel = $('#quiz-history'); panel.hidden = !panel.hidden
+  $('#quiz-summary-toggle').setAttribute('aria-expanded', String(!panel.hidden))
+})
+document.querySelectorAll<HTMLButtonElement>('[data-reset]').forEach((button) => button.addEventListener('click', () => resetLearningData(button.dataset.reset as 'marks' | 'daily' | 'quiz' | 'all')))
 $('#tile-today').addEventListener('click', () => {
   const now = new Date(); calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1)
   renderDailyProgress(); renderDailyCalendar(); showHomeSubview('calendar')
@@ -626,6 +801,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-mark]').forEach((button) => 
     if (!activeDailySession.completedIds.includes(word.id)) activeDailySession.completedIds.push(word.id)
     dailySessions[localDateKey(activeStudyDate)] = activeDailySession
     saveDailySessions()
+    if (localDateKey(activeStudyDate) === localDateKey() && activeDailySession.completedIds.length >= 20) claimDailyMission('wordMissionDays', 20)
   }
   updateMenuCounts()
   cardIndex += 1; revealed = false; examplesVisible = settings.autoShowExamples; renderCard()
@@ -664,8 +840,12 @@ async function initialize() {
       return [[key, { wordIds, completedIds }]]
     }))
   } catch { dailySessions = {} }
+  loadGameState()
+  loadQuizHistory()
   loadUserSettings()
   updateMenuCounts()
+  renderGameProfile()
+  claimDailyMission('attendanceDays', 5)
   window.setTimeout(() => $('#opening').classList.add('opening-done'), 1400)
 }
 
