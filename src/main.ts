@@ -21,12 +21,14 @@ const MARKS_KEY = 'iinwha-jlpt.learning-marks.v1'
 const STATE_KEY = 'iinwha-jlpt.selection.v1'
 const delays: Record<Mark, number> = { again: 10 * 60_000, hard: 10 * 60_000, good: 24 * 60 * 60_000, perfect: Infinity }
 const root = document.querySelector<HTMLDivElement>('#app')!
+const openingNames = ['倉木麻衣', '天野愛', 'ベルダンディー']
+const openingName = openingNames[Math.floor(Math.random() * openingNames.length)]
 
 root.innerHTML = `
-  <section id="opening" class="opening" aria-label="天野愛와 이인화의 JLPT 시작 화면">
+  <section id="opening" class="opening" aria-label="이인화와 ${openingName}의 JLPT 시작 화면">
     <div class="opening-content">
-      <img class="opening-icon" src="${import.meta.env.BASE_URL}img/ai.jpg" alt="天野愛 일러스트" />
-      <h1>天野愛와 이인화의 JLPT</h1>
+      <img class="opening-icon" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(openingName)}.jpg" alt="${openingName} 일러스트" />
+      <h1>이인화와 "${openingName}"의 JLPT</h1>
     </div>
   </section>
   <main class="shell">
