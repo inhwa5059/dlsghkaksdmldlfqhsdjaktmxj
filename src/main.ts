@@ -942,18 +942,19 @@ function renderCard() {
   examplesList.replaceChildren(...examples.map((item) => {
     const li = document.createElement('li')
     const jp = document.createElement('p'); jp.className = 'example-jp'
+    const visibleExample = hideReadingAnnotations(item.example)
     let cursor = 0
-    let found = item.example.indexOf(word.word, cursor)
+    let found = visibleExample.indexOf(word.word, cursor)
     while (found >= 0) {
-      jp.append(document.createTextNode(item.example.slice(cursor, found)))
+      jp.append(document.createTextNode(visibleExample.slice(cursor, found)))
       const highlighted = document.createElement('strong'); highlighted.className = 'example-word-highlight'; highlighted.textContent = word.word; jp.append(highlighted)
       cursor = found + word.word.length
-      found = item.example.indexOf(word.word, cursor)
+      found = visibleExample.indexOf(word.word, cursor)
     }
-    jp.append(document.createTextNode(item.example.slice(cursor)))
+    jp.append(document.createTextNode(visibleExample.slice(cursor)))
     const actions = document.createElement('div'); actions.className = 'example-actions'
     const speak = document.createElement('button'); speak.type = 'button'; speak.className = 'example-action'; speak.textContent = '🔊 읽기'
-    speak.addEventListener('click', () => speakJapaneseText(item.example))
+    speak.addEventListener('click', () => speakJapaneseText(hideReadingAnnotations(item.example)))
     const translation = document.createElement('p'); translation.className = 'example-ko'; translation.textContent = item.meaning; translation.hidden = true
     const translate = document.createElement('button'); translate.type = 'button'; translate.className = 'example-action'; translate.textContent = '번역 보기'; translate.setAttribute('aria-expanded', 'false')
     translate.addEventListener('click', () => {
@@ -988,6 +989,10 @@ function speakJapaneseText(text: string) {
   utterance.lang = 'ja-JP'
   utterance.rate = 0.9
   window.speechSynthesis.speak(utterance)
+}
+
+function hideReadingAnnotations(text: string) {
+  return text.replace(/[（(][ぁ-ゖァ-ヺー・]+[）)]/g, '')
 }
 
 function startStudy(mode: StudyMode = 'today', studyDate = new Date()) {
@@ -1104,7 +1109,7 @@ function renderQuiz(announceListening = false) {
     const escapedReading = question.answer.reading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const conjugatedForm = new RegExp(`[一-龯々ぁ-ゖァ-ヺー]+(?=\\(${escapedReading}\\))`)
     const redacted = question.example.example.replace(conjugatedForm, '＿＿＿＿')
-    prompt.textContent = redacted.includes('＿＿＿＿') ? redacted : question.example.example.replace(question.answer.word, '＿＿＿＿')
+    prompt.textContent = hideReadingAnnotations(redacted.includes('＿＿＿＿') ? redacted : question.example.example.replace(question.answer.word, '＿＿＿＿'))
   } else if (quizMode === 'meaning') {
     prompt.classList.add('meaning-question')
     const kanji = document.createElement('span'); kanji.className = 'meaning-kanji'; kanji.textContent = question.answer.word
