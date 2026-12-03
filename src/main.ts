@@ -24,7 +24,7 @@ type QuizMode = 'meaning' | 'word' | 'listening' | 'kanjiReading' | 'kanjiWritin
 type StudyMode = 'today' | 'review' | 'weak'
 type Question = { answer: Word; options: Word[]; example?: Example }
 type DailySession = { wordIds: number[]; completedIds: number[] }
-type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; quizCounts: Record<QuizMode, number> }
+type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; darkMode: boolean; quizCounts: Record<QuizMode, number> }
 type QuizHistoryEntry = { id: string; mode: QuizMode; completedAt: string; score: number; total: number }
 type GameState = { totalXp: number; attendanceDays: string[]; wordMissionDays: string[]; quizMissionDays: string[]; quizAnswersByDay: Record<string, number> }
 type JpopSong = { id: string; artist: string; title: string; lyrics: string[] }
@@ -40,8 +40,12 @@ const GAME_STATE_KEY = 'iinwha-jlpt.game-state.v1'
 const delays: Record<Mark, number> = { hard: 10 * 60_000, good: 24 * 60 * 60_000, perfect: Infinity }
 const QUIZ_COUNTS = [5, 10, 15, 20, 25, 30]
 const SOURCE_ORDER = ['한끝 기출', '한끝 예상', '알짜 보카']
+const CATEGORY_ORDER: Record<string, string[]> = {
+  '한끝 기출': ['한자읽기', '표기공략', '단어형성', '문맥구성', '유의표현', '용법'],
+  '한끝 예상': ['명사', '동사', 'い형용사', 'な형용사', '접두어', '접미어', '복합동사', '부사', '외래어', '유의어'],
+}
 const QUIZ_MODES: QuizMode[] = ['meaning', 'word', 'listening', 'kanjiReading', 'kanjiWriting', 'context']
-const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false, quizCounts: { meaning: 20, word: 20, listening: 20, kanjiReading: 20, kanjiWriting: 20, context: 20 } }
+const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false, darkMode: false, quizCounts: { meaning: 20, word: 20, listening: 20, kanjiReading: 20, kanjiWriting: 20, context: 20 } }
 const root = document.querySelector<HTMLDivElement>('#app')!
 const openingNames = ['倉木麻衣', '天野愛', 'ベルダンディー']
 const openingName = openingNames[Math.floor(Math.random() * openingNames.length)]
@@ -56,9 +60,9 @@ root.innerHTML = `
   </section>
   <main class="shell">
     <header class="topbar"><a class="brand" href="./"><span class="brand-mark">日</span> 이인화의 JLPT 단어 암기장</a><div class="topbar-actions"><button id="level-trigger" class="level-trigger" type="button" aria-label="레벨과 경험치 확인" aria-haspopup="dialog"><span id="level-trigger-title">Lv. 1 초보</span><span class="mini-xp-track"><i id="level-trigger-fill"></i></span><small id="level-trigger-xp">0 / 50 XP</small></button><img class="header-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /></div></header>
-    <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /><p class="eyebrow">MY JLPT JOURNEY</p><h2 id="level-dialog-title">레벨 1 · 초보</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 20개 학습하기 <b>+20 XP</b></p><p>퀴즈 20문제 풀기 <b>+20 XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p></section></dialog>
+    <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /><h2 id="level-dialog-title">레벨 1 · 초보</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 20개 학습하기 <b>+20 XP</b></p><p>퀴즈 20문제 풀기 <b>+20 XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p></section></dialog>
     <section id="home" class="home-view">
-      <div class="intro"><p class="eyebrow">JAPANESE VOCABULARY</p><h1>오늘은 어떤 공부를 해볼까요?</h1><p class="subtitle">원하는 학습을 골라 바로 시작해요.</p></div>
+      <div class="intro"><h1>오늘은 어떤 공부를 해볼까요?</h1><p class="subtitle">원하는 학습을 골라 바로 시작해요.</p></div>
       <section id="daily-goal" class="daily-goal" aria-label="오늘의 학습 목표"><div class="goal-heading"><h2>오늘의 학습 목표</h2><span id="goal-count">0 / 20개</span></div><div id="goal-track" class="goal-track" role="progressbar" aria-label="오늘 학습한 단어" aria-valuemin="0" aria-valuemax="20" aria-valuenow="0"><span id="goal-fill"></span></div><p id="goal-caption">오늘의 단어를 학습해 목표를 채워 보세요.</p><div id="daily-missions" class="daily-missions" aria-label="오늘의 미션"></div></section>
       <div id="home-menu">
         <div class="home-tiles" aria-label="학습 메뉴">
@@ -73,13 +77,13 @@ root.innerHTML = `
       <div id="home-subview" hidden>
         <button id="subview-back" class="back-button" type="button">← 메인 메뉴</button>
         <section id="daily-calendar" class="menu-panel daily-calendar-panel" hidden>
-          <p class="eyebrow">DAILY STUDY</p><h2>공부할 날짜를 선택해 주세요</h2><p id="daily-progress-copy" class="subtitle"></p>
+          <h2>공부할 날짜를 선택해 주세요</h2><p id="daily-progress-copy" class="subtitle"></p>
           <div class="calendar-month-nav"><button id="calendar-prev" type="button" aria-label="이전 달">‹</button><h3 id="calendar-title"></h3><button id="calendar-next" type="button" aria-label="다음 달">›</button></div>
           <div class="calendar-weekdays" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
           <div id="daily-calendar-grid" class="daily-calendar-grid" aria-label="학습 날짜"></div>
         </section>
         <section id="quiz-modes" class="menu-panel" hidden>
-          <p class="eyebrow">QUIZ CHALLENGE</p><h2>퀴즈 종류를 골라주세요</h2><p class="subtitle">선택한 학습 범위에서 설정한 문제 수만큼 풀어요.</p>
+          <h2>퀴즈 종류를 골라주세요</h2><p class="subtitle">선택한 학습 범위에서 설정한 문제 수만큼 풀어요.</p>
           <div class="menu-options">
             <button id="quiz-meaning" class="menu-option" type="button"><span>あ → 가</span><strong>뜻 고르기</strong><small id="quiz-meaning-count">20문제 · 일본어 단어의 뜻 찾기</small></button>
             <button id="quiz-word" class="menu-option" type="button"><span>가 → あ</span><strong>단어 고르기</strong><small id="quiz-word-count">20문제 · 뜻에 맞는 일본어 찾기</small></button>
@@ -90,7 +94,7 @@ root.innerHTML = `
           </div>
         </section>
         <section id="review-modes" class="menu-panel" hidden>
-          <p class="eyebrow">REVIEW SESSION</p><h2>복습 종류를 골라주세요</h2><p class="subtitle">학습하며 표시한 단어를 다시 확인해요.</p>
+          <h2>복습 종류를 골라주세요</h2><p class="subtitle">학습하며 표시한 단어를 다시 확인해요.</p>
           <div class="menu-options">
             <button id="review-due" class="menu-option" type="button"><span>↻</span><strong>스마트 복습</strong><small id="due-review-copy">복습 예정 단어</small></button>
             <button id="review-weak" class="menu-option" type="button"><span>◎</span><strong>취약 단어</strong><small id="weak-review-copy">어려움으로 표시한 단어</small></button>
@@ -100,7 +104,7 @@ root.innerHTML = `
     </section>
     <section id="jpop-view" class="jpop-view page-view" hidden>
       <button id="jpop-home" class="back-button" type="button">← 메인 메뉴</button>
-      <div class="intro"><p class="eyebrow">JAPANESE POP</p><h1>JPOP 가사</h1><p class="subtitle">가수와 노래를 선택해 가사를 읽어 보세요.</p></div>
+      <div class="intro"><h1>JPOP 가사</h1><p class="subtitle">가수와 노래를 선택해 가사를 읽어 보세요.</p></div>
       <section class="jpop-picker"><label for="jpop-artist">가수</label><select id="jpop-artist"><option value="">가수를 선택해 주세요</option></select><label for="jpop-song">노래 제목</label><select id="jpop-song" disabled><option value="">먼저 가수를 선택해 주세요</option></select><p id="jpop-song-count" class="jpop-song-count"></p></section>
       <section id="jpop-lyrics-panel" class="jpop-lyrics-panel" hidden><div class="jpop-lyrics-heading"><p id="jpop-lyrics-artist"></p><h2 id="jpop-lyrics-title"></h2></div><pre id="jpop-lyrics" class="jpop-lyrics"></pre></section>
       <p id="jpop-status" class="jpop-status" aria-live="polite"></p>
@@ -120,7 +124,7 @@ root.innerHTML = `
     </section>
     <dialog id="story-word-detail" class="story-word-detail"><button id="story-word-detail-close" class="dialog-close" type="button" aria-label="닫기">×</button><h2 id="story-word-detail-title"></h2><p id="story-word-detail-reading" class="story-word-detail-reading"></p><p id="story-word-detail-meaning" class="story-word-detail-meaning"></p><p id="story-word-detail-category" class="story-word-detail-category"></p><div id="story-word-detail-examples" class="story-word-detail-examples"></div><button id="story-word-detail-speak" class="story-secondary-button" type="button">🔊 발음 듣기</button></dialog>
     <section id="scope-view" class="page-view" hidden>
-      <div class="intro"><p class="eyebrow">LEARNING SCOPE</p><h1>학습 범위</h1><p class="subtitle">선택한 출처·분류·품사의 단어만 학습과 퀴즈에 나와요.</p></div>
+      <div class="intro"><h1>학습 범위</h1><p class="subtitle">선택한 출처·분류·품사의 단어만 학습과 퀴즈에 나와요.</p></div>
       <p id="scope-summary" class="scope-summary" aria-live="polite"></p>
       <div class="scope-groups">
         <div id="scope-source-categories" class="scope-groups"></div>
@@ -128,7 +132,8 @@ root.innerHTML = `
       </div>
     </section>
     <section id="settings-view" class="page-view" hidden>
-      <div class="intro"><p class="eyebrow">SETTINGS</p><h1>설정</h1><p class="subtitle">단어 학습 방식을 조정해요.</p></div>
+      <div class="intro"><h1>설정</h1><p class="subtitle">단어 학습 방식을 조정해요.</p></div>
+      <section class="settings-group"><h2>화면</h2><label class="setting-row"><span><strong>다크 모드</strong><small>어두운 배경과 밝은 글씨를 사용해요.</small></span><input id="setting-dark-mode" type="checkbox" role="switch"></label></section>
       <section class="settings-group"><h2>단어 학습</h2>
         <label class="setting-row"><span><strong>단어 자동 재생</strong><small>학습 시작과 다음 단어에서 일본어 발음을 재생해요.</small></span><input id="setting-auto-play" type="checkbox" role="switch"></label>
         <label class="setting-row"><span><strong>예시 자동 보기</strong><small>각 단어 카드에서 예문을 자동으로 펼쳐요.</small></span><input id="setting-auto-examples" type="checkbox" role="switch"></label>
@@ -145,14 +150,14 @@ root.innerHTML = `
     </section>
     <section id="study" class="study-view" hidden>
       <button id="back-home" class="back-button" type="button">← 메인 메뉴</button>
-      <div class="intro study-intro"><p class="eyebrow">FLASHCARDS</p><h1 id="study-heading">단어를 하나씩 익혀봐요</h1><p class="subtitle">일본어 단어를 누르면 발음과 뜻을 확인할 수 있어요.</p></div>
+      <div class="intro study-intro"><h1 id="study-heading">단어를 하나씩 익혀봐요</h1><p class="subtitle">일본어 단어를 누르면 발음과 뜻을 확인할 수 있어요.</p></div>
       <div class="progress-row"><span id="counter" class="counter"></span><span id="group-label" class="group-label"></span></div>
       <div id="card-shell" class="card-shell"><button id="flashcard" class="flashcard" type="button" aria-expanded="false"><span class="flashcard-inner"><span class="face front"><span class="card-top"><span class="card-dot"></span><span>눌러서 발음과 뜻 보기</span><span id="importance" class="importance" hidden></span></span><span class="word-block"><span id="word" class="word"></span><span id="reading" class="reading" hidden></span></span><span class="card-meta"><span id="part-of-speech"></span><span id="word-origin"></span></span></span><span class="face back" aria-hidden="true"><span id="back-word" class="back-word"></span><span id="back-reading" class="back-reading"></span><span id="meaning" class="meaning"></span><span id="back-pos" class="back-pos"></span><span class="back-hint">눌러서 단어 보기</span></span></span></button><section id="examples-panel" class="examples-panel" hidden><div class="examples-heading"><span>예문</span><span id="examples-count"></span></div><ol id="examples-list" class="examples-list"></ol></section></div>
       <div class="study-tools"><button id="speak" class="tool-button" type="button">◖))) 발음 듣기</button><button id="toggle-examples" class="tool-button" type="button" aria-expanded="false">☰ 예문과 해석</button></div>
       <div class="mark-controls" aria-label="학습 결과 표시"><button class="mark-button hard" data-mark="hard" type="button"><b>⚡</b>어려움<small>10분 후</small></button><button class="mark-button good" data-mark="good" type="button"><b>✓</b>좋음<small>1일 후</small></button><button class="mark-button perfect" data-mark="perfect" type="button"><b>✦</b>완벽<small>다시 안 나옴</small></button></div>
       <section id="empty-state" class="empty-state" hidden><span>✦</span><h2 id="empty-title">이번 세션을 마쳤어요</h2><p id="empty-message">다음에 다시 만나요.</p><button id="empty-home" class="primary-button" type="button">메인 메뉴</button></section>
     </section>
-    <section id="quiz" class="quiz-view" hidden><button id="quiz-home" class="back-button" type="button">← 메인 메뉴</button><div id="quiz-play"><p class="eyebrow">RANDOM QUIZ</p><h1 id="quiz-title"></h1><div class="quiz-progress"><span id="quiz-counter"></span><span id="quiz-total">선택 범위 · 랜덤</span></div><div id="quiz-progress" class="quiz-answer-markers" aria-label="문제별 정답 여부"></div><p id="quiz-instruction" class="subtitle"></p><div class="question-card"><p id="question" class="quiz-question"></p><button id="listen-again" class="listen-button" type="button" hidden>🔊 다시 듣기</button></div><div id="options" class="quiz-options"></div><p id="feedback" class="quiz-feedback" aria-live="polite">보기를 선택하세요.</p><button id="quiz-next" class="primary-button" type="button" disabled>다음 문제</button></div><div id="quiz-result" hidden><p class="eyebrow">QUIZ RESULT</p><h1>퀴즈 결과</h1><p id="quiz-score" class="quiz-score"></p><p id="quiz-message" class="subtitle"></p><div id="quiz-review" class="quiz-review"></div><button id="quiz-retry" class="primary-button" type="button">같은 퀴즈 다시 풀기</button><button id="quiz-result-home" class="secondary-button" type="button">메인 메뉴</button></div></section>
+    <section id="quiz" class="quiz-view" hidden><button id="quiz-home" class="back-button" type="button">← 메인 메뉴</button><div id="quiz-play"><h1 id="quiz-title"></h1><div class="quiz-progress"><span id="quiz-counter"></span><span id="quiz-total">선택 범위 · 랜덤</span></div><div id="quiz-progress" class="quiz-answer-markers" aria-label="문제별 정답 여부"></div><p id="quiz-instruction" class="subtitle"></p><div class="question-card"><p id="question" class="quiz-question"></p><button id="listen-again" class="listen-button" type="button" hidden>🔊 다시 듣기</button></div><div id="options" class="quiz-options"></div><p id="feedback" class="quiz-feedback" aria-live="polite">보기를 선택하세요.</p><button id="quiz-next" class="primary-button" type="button" disabled>다음 문제</button></div><div id="quiz-result" hidden><h1>퀴즈 결과</h1><p id="quiz-score" class="quiz-score"></p><p id="quiz-message" class="subtitle"></p><div id="quiz-review" class="quiz-review"></div><button id="quiz-retry" class="primary-button" type="button">같은 퀴즈 다시 풀기</button><button id="quiz-result-home" class="secondary-button" type="button">메인 메뉴</button></div></section>
     <footer class="footer">✦ 한 단어씩, 차근차근 JLPT를 준비해요</footer>
     <nav class="bottom-nav" aria-label="주요 메뉴"><button id="nav-home" class="nav-item is-active" type="button" aria-current="page"><span aria-hidden="true">⌂</span>홈</button><button id="nav-scope" class="nav-item" type="button"><span aria-hidden="true">☷</span>학습 범위</button><button id="nav-settings" class="nav-item" type="button"><span aria-hidden="true">⚙</span>설정</button></nav>
     <p id="status" class="sr-only" aria-live="polite"></p>
@@ -226,6 +231,12 @@ let jpopSongs: JpopSong[] = []
 function saveMarks() { try { localStorage.setItem(MARKS_KEY, JSON.stringify(marks)) } catch { $('#status').textContent = '학습 기록을 저장하지 못했습니다.' } }
 function saveScope() { try { localStorage.setItem(SCOPE_KEY, JSON.stringify(scopeSelection)) } catch { $('#status').textContent = '학습 범위를 저장하지 못했습니다.' } }
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)) } catch { $('#status').textContent = '설정을 저장하지 못했습니다.' } }
+
+function applyTheme() {
+  const theme = settings.darkMode ? 'dark' : 'light'
+  document.documentElement.dataset.theme = theme
+  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute('content', settings.darkMode ? '#111813' : '#f4f5ef')
+}
 function shuffled<T>(items: T[]) {
   const result = [...items]
   for (let index = result.length - 1; index > 0; index--) {
@@ -289,6 +300,7 @@ function loadUserSettings() {
     settings = {
       autoPlayWord: typeof saved.autoPlayWord === 'boolean' ? saved.autoPlayWord : DEFAULT_SETTINGS.autoPlayWord,
       autoShowExamples: typeof saved.autoShowExamples === 'boolean' ? saved.autoShowExamples : DEFAULT_SETTINGS.autoShowExamples,
+      darkMode: typeof saved.darkMode === 'boolean' ? saved.darkMode : DEFAULT_SETTINGS.darkMode,
       quizCounts: Object.fromEntries(QUIZ_MODES.map((mode) => {
         const count = saved.quizCounts?.[mode]
         return [mode, QUIZ_COUNTS.includes(count ?? -1) ? count! : DEFAULT_SETTINGS.quizCounts[mode]]
@@ -299,6 +311,8 @@ function loadUserSettings() {
   const autoExamplesControl = $('#setting-auto-examples') as HTMLInputElement
   autoPlayControl.checked = settings.autoPlayWord
   autoExamplesControl.checked = settings.autoShowExamples
+  ;($('#setting-dark-mode') as HTMLInputElement).checked = settings.darkMode
+  applyTheme()
   renderSettings()
   updateQuizModeCounts()
   renderScopeOptions()
@@ -358,7 +372,13 @@ function renderScopeOptions() {
     }
     heading.append(title, actions)
     const options = document.createElement('div'); options.className = 'scope-options'
-    const categories = [...new Set(words.filter((word) => word.source === source).map((word) => word.category))].sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }))
+    const categoryOrder = CATEGORY_ORDER[source] ?? []
+    const categoryRank = (category: string) => categoryOrder.findIndex((name) => category === name || category.startsWith(`${name} -`) || category.startsWith(`${name}/`))
+    const categories = [...new Set(words.filter((word) => word.source === source).map((word) => word.category))].sort((a, b) => {
+      const aRank = categoryRank(a); const bRank = categoryRank(b)
+      if (aRank !== bRank) return aRank < 0 ? 1 : bRank < 0 ? -1 : aRank - bRank
+      return a.localeCompare(b, 'ko', { numeric: true })
+    })
     options.replaceChildren(...categories.map((category) => {
       const label = document.createElement('label'); label.className = 'scope-option'
       const input = document.createElement('input'); input.type = 'checkbox'; input.value = category; input.checked = (scopeSelection.sourceCategories[source] ?? []).includes(category)
@@ -1001,17 +1021,20 @@ function makeQuestions(mode: QuizMode, questionCount: number): Question[] {
     const examples = examplesById.get(answer.id) ?? []
     const example = mode === 'context' ? shuffled(examples)[0] : undefined
     if (mode === 'context' && !example) return []
-    const distractors = shuffled(poolWords.filter((word) => word.id !== answer.id && (mode === 'word' || mode === 'kanjiWriting' || mode === 'context' ? word.word !== answer.word : mode === 'kanjiReading' ? word.reading !== answer.reading : word.meaning !== answer.meaning))).slice(0, 3)
+    const answerLabel = quizOptionLabel(answer, mode)
+    const distractors = shuffled(poolWords.filter((word) => word.id !== answer.id && quizOptionLabel(word, mode) !== answerLabel)).filter((word, index, options) => options.findIndex((candidate) => quizOptionLabel(candidate, mode) === quizOptionLabel(word, mode)) === index).slice(0, 4)
     const options = shuffled([answer, ...distractors])
-    return options.length > 1 ? [{ answer, options, example }] : []
+    return options.length === 5 ? [{ answer, options, example }] : []
   })
 }
 
 function startQuiz(mode: QuizMode) {
   const scopeWords = getScopedWords()
   const available = mode === 'kanjiReading' || mode === 'kanjiWriting' ? scopeWords.filter(containsKanji).length : mode === 'context' ? scopeWords.filter((word) => (examplesById.get(word.id) ?? []).length > 0).length : scopeWords.length
-  if (available < 2) { $('#status').textContent = '현재 학습 범위에 퀴즈를 만들 단어가 2개 이상 필요해요.'; return }
-  quizMode = mode; questions = makeQuestions(mode, Math.min(settings.quizCounts[mode], available)); answers = Array(questions.length).fill(null); quizIndex = 0; quizDone = false; quizResultProcessed = false
+  if (available < 5) { $('#status').textContent = '5지선다 퀴즈를 만들려면 현재 학습 범위에 서로 다른 보기가 5개 이상 필요해요.'; return }
+  const nextQuestions = makeQuestions(mode, Math.min(settings.quizCounts[mode], available))
+  if (!nextQuestions.length) { $('#status').textContent = '현재 학습 범위에서 서로 다른 보기 5개를 만들 수 없어요.'; return }
+  quizMode = mode; questions = nextQuestions; answers = Array(questions.length).fill(null); quizIndex = 0; quizDone = false; quizResultProcessed = false
   home.hidden = true; study.hidden = true; quiz.hidden = false
   renderQuiz(true)
 }
@@ -1183,6 +1206,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-scope-a
 }
 $('#setting-auto-play').addEventListener('change', (event) => { settings.autoPlayWord = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
 $('#setting-auto-examples').addEventListener('change', (event) => { settings.autoShowExamples = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
+$('#setting-dark-mode').addEventListener('change', (event) => { settings.darkMode = (event.currentTarget as HTMLInputElement).checked; saveSettings(); applyTheme() })
 for (const select of document.querySelectorAll<HTMLSelectElement>('[data-quiz-count]')) {
   select.addEventListener('change', () => {
     settings.quizCounts[select.dataset.quizCount as QuizMode] = Number(select.value)
