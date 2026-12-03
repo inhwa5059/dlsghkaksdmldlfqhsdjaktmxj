@@ -89,3 +89,19 @@
 @media(max-width:520px){.story-view{padding-top:23px}.story-panel{padding:14px}.story-word-picker{grid-template-columns:1fr}.story-word-list{max-height:240px}.story-settings{gap:7px}.story-settings label{font-size:9px}.story-reading-title{font-size:21px!important}.story-reading-actions{grid-template-columns:1fr}.story-list-heading{align-items:stretch;flex-direction:column}.story-list-heading input{max-width:none}}
 .tile-jpop .tile-icon{background:#f3eafa;color:#795a99}.jpop-view{width:min(100%,680px)}.jpop-picker{display:grid;grid-template-columns:90px 1fr;align-items:center;gap:10px;padding:17px;border:1px solid #e2e9df;border-radius:17px;background:#fff}.jpop-picker label{color:#526351;font-size:12px;font-weight:700}.jpop-picker select{width:100%;min-height:43px;padding:8px 11px;border:1px solid #dfe6dc;border-radius:10px;background:#fff;color:#344438;font:inherit;font-size:13px}.jpop-picker select:disabled{background:#f3f5f1;color:#92998f}.jpop-song-count{grid-column:1/-1;margin:0;color:#899188;text-align:right;font-size:10px}.jpop-lyrics-panel{margin-top:15px;padding:18px;border:1px solid #e3e9df;border-radius:18px;background:#fff}.jpop-lyrics-heading{padding:0 0 13px;border-bottom:1px solid #edf0e9}.jpop-lyrics-heading p{margin:0 0 5px;color:#839080;font-size:11px}.jpop-lyrics-heading h2{margin:0;color:#344438;font-size:19px;line-height:1.45}.jpop-lyrics{margin:15px 0 0;overflow-wrap:anywhere;white-space:pre-wrap;word-break:keep-all;color:#3e493f;font-family:'Noto Sans JP','Noto Sans KR',sans-serif;font-size:14px;line-height:2}.jpop-status{margin:10px 2px;color:#9a665c;font-size:11px}@media(max-width:520px){.jpop-picker{grid-template-columns:1fr;gap:6px;padding:14px}.jpop-picker label:not(:first-child){margin-top:6px}.jpop-song-count{grid-column:1}}
 @media(max-width:520px){.page-view{padding-top:29px}.scope-group,.settings-group{padding:14px}.scope-option{font-size:10px}.bottom-nav{width:100%;border-radius:16px 16px 0 0}}
+/* Daily mission progress and quiz answer markers */
+.daily-missions{display:grid;gap:6px;margin-top:13px;padding-top:12px;border-top:1px solid #edf0e9}
+.daily-mission{min-height:32px;display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:7px;color:#6e786c}
+.daily-mission strong{font-size:11px;font-weight:600}
+.daily-mission small{color:#929a8f;font-size:10px;font-variant-numeric:tabular-nums}
+.mission-indicator{width:20px;height:20px;display:grid;place-items:center;border:1px solid #dfe6dc;border-radius:50%;color:#a4aca0;font-size:12px}
+.daily-mission.is-complete .mission-indicator{border-color:#75a77b;background:#eaf4e9;color:#3e8050}
+.daily-mission.is-complete strong,.daily-mission.is-complete small{color:#4c8056}
+.card-meta{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;text-align:left}
+#word-origin{max-width:68%;overflow:hidden;color:#9aa096;text-align:right;text-overflow:ellipsis;white-space:nowrap}
+.quiz-answer-markers{display:flex;flex-wrap:wrap;gap:5px;margin:9px 0 12px}
+.quiz-answer-mark{width:20px;height:20px;display:grid;place-items:center;border:1px solid #e2e7dd;border-radius:50%;color:#b2b8ae;font-size:12px;line-height:1}
+.quiz-answer-mark.is-correct{border-color:#8bb4e8;background:#edf5ff;color:#2877ce}
+.quiz-answer-mark.is-wrong{border-color:#e5a5a0;background:#fff0ee;color:#d34840;font-size:15px}
+.scope-source-toggle{display:inline-flex;align-items:center;gap:7px;cursor:pointer}
+.scope-source-toggle input{width:16px;height:16px;margin:0;accent-color:var(--green)}
