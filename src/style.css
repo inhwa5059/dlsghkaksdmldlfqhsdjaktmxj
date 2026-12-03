@@ -245,3 +245,9 @@ html{touch-action:manipulation}
 .quiz-score small{color:#879187;font-size:16px;font-weight:500}
 :root[data-theme="dark"] .meaning-question .meaning-reading{color:#a8c0ac}
 :root[data-theme="dark"] .quiz-score small{color:#aab7ac}
+:root .level-trigger{width:132px}
+.level-trigger>span:first-child{font-size:12px}
+.level-trigger small{font-size:11px}
+.mini-xp-track{height:7px}
+.footer#jlpt-dday{font-size:14px;font-weight:700;letter-spacing:.02em}
+@media(max-width:520px){:root .level-trigger{width:116px}.level-trigger>span:first-child{font-size:11px}.level-trigger small{font-size:10px}}

@@ -59,7 +59,7 @@ root.innerHTML = `
     </div>
   </section>
   <main class="shell">
-    <header class="topbar"><a class="brand" href="./"><span class="brand-mark">日</span> 이인화의 JLPT 단어 암기장</a><div class="topbar-actions"><button id="level-trigger" class="level-trigger" type="button" aria-label="레벨과 경험치 확인" aria-haspopup="dialog"><span id="level-trigger-title">Lv. 1 초보</span><span class="mini-xp-track"><i id="level-trigger-fill"></i></span><small id="level-trigger-xp">0 / 50 XP</small></button><img class="header-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /></div></header>
+    <header class="topbar"><a class="brand" href="./"><span class="brand-mark">日</span> 이인화의 JLPT</a><div class="topbar-actions"><button id="level-trigger" class="level-trigger" type="button" aria-label="레벨과 경험치 확인" aria-haspopup="dialog"><span id="level-trigger-title">Lv. 1 초보</span><span class="mini-xp-track"><i id="level-trigger-fill"></i></span><small id="level-trigger-xp">0 / 50 XP</small></button><img class="header-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /></div></header>
     <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /><h2 id="level-dialog-title">레벨 1 · 초보</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 20개 학습하기 <b>+20 XP</b></p><p>퀴즈 20문제 풀기 <b>+20 XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p></section></dialog>
     <section id="home" class="home-view">
       <div class="intro"><h1>오늘은 어떤 공부를 해볼까요?</h1></div>
@@ -67,11 +67,10 @@ root.innerHTML = `
       <div id="home-menu">
         <div class="home-tiles" aria-label="학습 메뉴">
           <button id="tile-today" class="home-tile tile-today" type="button"><span class="tile-icon">📖</span><span class="tile-title">오늘의 단어</span><small id="today-tile-copy">랜덤 단어 20개</small></button>
-          <button id="tile-quiz" class="home-tile tile-quiz" type="button"><span class="tile-icon">✦</span><span class="tile-title">퀴즈 도전</span><small>여섯 가지 방식으로 풀기</small></button>
+          <button id="tile-quiz" class="home-tile tile-quiz" type="button"><span class="tile-icon">✦</span><span class="tile-title">퀴즈 도전</span></button>
           <button id="tile-review" class="home-tile tile-review" type="button"><span class="tile-icon">↻</span><span class="tile-title">복습 세션</span><small id="review-tile-copy">복습할 단어 불러오는 중</small></button>
-          <button id="tile-jpop" class="home-tile tile-jpop" type="button"><span class="tile-icon">♫</span><span class="tile-title">JPOP</span><small>가수와 노래를 골라 가사 읽기</small></button>
+          <button id="tile-jpop" class="home-tile tile-jpop" type="button"><span class="tile-icon">♫</span><span class="tile-title">JPOP</span><small>가사 읽기</small></button>
         </div>
-        <p class="home-note">학습 결과는 이 브라우저에 저장돼요.</p>
       </div>
       <section id="learning-dashboard" class="learning-dashboard"><div class="dashboard-heading"><h2>이번 주 학습 기록</h2><button id="learned-summary-toggle" type="button" aria-expanded="false">학습한 단어 <strong id="learned-total">0개</strong>⌄</button></div><div id="weekly-chart" class="weekly-chart" aria-label="이번 주 요일별 학습 단어 수"></div><section id="daily-history" class="history-panel" hidden><div id="daily-history-list" class="history-list"></div></section><div class="dashboard-heading recent-heading"><h2>최근 퀴즈</h2><button id="quiz-summary-toggle" type="button" aria-expanded="false">전체 기록⌄</button></div><div id="dashboard-recent-quizzes" class="dashboard-recent-quizzes"></div><section id="quiz-history" class="history-panel" hidden><div id="recent-quiz-history" class="history-list"></div></section></section>
       <div id="home-subview" hidden>
@@ -150,7 +149,7 @@ root.innerHTML = `
     </section>
     <section id="study" class="study-view" hidden>
       <button id="back-home" class="back-button" type="button">← 메인 메뉴</button>
-      <div class="intro study-intro"><h1 id="study-heading">단어를 하나씩 익혀봐요</h1><p class="subtitle">일본어 단어를 누르면 발음과 뜻을 확인할 수 있어요.</p></div>
+      <div class="intro study-intro"><h1 id="study-heading">단어를 하나씩 익혀봐요</h1></div>
       <div class="progress-row"><span id="counter" class="counter"></span><span id="group-label" class="group-label"></span></div>
       <div id="card-shell" class="card-shell"><button id="flashcard" class="flashcard" type="button" aria-expanded="false"><span class="flashcard-inner"><span class="face front"><span class="card-top"><span class="card-dot"></span><span>눌러서 발음과 뜻 보기</span><span id="importance" class="importance" hidden></span></span><span class="word-block"><span id="word" class="word"></span><span id="reading" class="reading" hidden></span></span><span class="card-meta"><span id="part-of-speech"></span><span id="word-origin"></span></span></span><span class="face back" aria-hidden="true"><span id="back-word" class="back-word"></span><span id="back-reading" class="back-reading"></span><span id="meaning" class="meaning"></span><span id="back-pos" class="back-pos"></span><span class="back-hint">눌러서 단어 보기</span></span></span></button><section id="examples-panel" class="examples-panel" hidden><div class="examples-heading"><span>예문</span><span id="examples-count"></span></div><ol id="examples-list" class="examples-list"></ol></section></div>
       <div class="study-tools"><button id="speak" class="tool-button" type="button">◖))) 발음 듣기</button><button id="toggle-examples" class="tool-button" type="button" aria-expanded="false">☰ 예문과 해석</button></div>
@@ -158,7 +157,7 @@ root.innerHTML = `
       <section id="empty-state" class="empty-state" hidden><span>✦</span><h2 id="empty-title">이번 세션을 마쳤어요</h2><p id="empty-message">다음에 다시 만나요.</p><button id="empty-home" class="primary-button" type="button">메인 메뉴</button></section>
     </section>
     <section id="quiz" class="quiz-view" hidden><button id="quiz-home" class="back-button" type="button">← 메인 메뉴</button><div id="quiz-play"><h1 id="quiz-title"></h1><div class="quiz-progress"><span id="quiz-counter"></span><span id="quiz-total">선택 범위 · 랜덤</span></div><div id="quiz-progress" class="quiz-answer-markers" aria-label="문제별 정답 여부"></div><p id="quiz-instruction" class="subtitle"></p><div class="question-card"><p id="question" class="quiz-question"></p><button id="listen-again" class="listen-button" type="button" hidden>🔊 다시 듣기</button></div><div id="options" class="quiz-options"></div><p id="feedback" class="quiz-feedback" aria-live="polite">보기를 선택하고 정답 확인을 눌러요.</p><button id="quiz-next" class="primary-button" type="button" disabled>정답 확인</button></div><div id="quiz-result" hidden><h1>퀴즈 결과</h1><p id="quiz-score" class="quiz-score"></p><p id="quiz-grade" class="quiz-grade"></p><p id="quiz-xp" class="quiz-xp"></p><p id="quiz-message" class="subtitle"></p><div id="quiz-review" class="quiz-review"></div><button id="quiz-retry" class="primary-button" type="button">같은 퀴즈 다시 풀기</button><button id="quiz-result-home" class="secondary-button" type="button">메인 메뉴</button></div></section>
-    <footer class="footer">✦ 한 단어씩, 차근차근 JLPT를 준비해요</footer>
+    <footer id="jlpt-dday" class="footer"></footer>
     <nav class="bottom-nav" aria-label="주요 메뉴"><button id="nav-home" class="nav-item is-active" type="button" aria-current="page"><span aria-hidden="true">⌂</span>홈</button><button id="nav-scope" class="nav-item" type="button"><span aria-hidden="true">☷</span>학습 범위</button><button id="nav-settings" class="nav-item" type="button"><span aria-hidden="true">⚙</span>설정</button></nav>
     <p id="status" class="sr-only" aria-live="polite"></p>
   </main>`
@@ -435,7 +434,7 @@ function updateMenuCounts() {
   const dueCount = scopedWords.filter(isDue).length
   const weakCount = scopedWords.filter(isWeak).length
   renderDailyProgress()
-  $('#review-tile-copy').textContent = `복습 예정 ${dueCount}개 · 취약 ${weakCount}개`
+  $('#review-tile-copy').textContent = `복습 ${dueCount}개 · 취약 ${weakCount}개`
   $('#due-review-copy').textContent = `복습할 단어 ${dueCount}개`
   $('#weak-review-copy').textContent = `어려움 표시 ${weakCount}개`
   updateScopeSummary()
@@ -445,6 +444,14 @@ function updateMenuCounts() {
 
 function localDateKey(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function renderJlptDday() {
+  const today = new Date()
+  const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  const examDate = new Date(2027, 11, 5)
+  const daysRemaining = Math.ceil((examDate.getTime() - todayMidnight.getTime()) / 86_400_000)
+  $('#jlpt-dday').textContent = daysRemaining > 0 ? `2027년 JLPT D-${daysRemaining}일` : daysRemaining === 0 ? '2027년 JLPT D-Day' : '2027년 JLPT 시험일이 지났어요.'
 }
 
 function saveDailySessions() {
@@ -852,7 +859,7 @@ function renderDailyProgress() {
   const session = getDailySession()
   const done = session.completedIds.filter((id) => session.wordIds.includes(id)).length
   const target = session.wordIds.length
-  $('#today-tile-copy').textContent = `${done} / ${target}개 · 날짜별 학습`
+  $('#today-tile-copy').textContent = `(${done}/${target})`
   const copy = $('#daily-progress-copy')
   if (copy) copy.textContent = target ? `오늘 학습 ${done} / ${target}개${done >= target ? ' · 오늘 목표를 마쳤어요!' : ''}` : '현재 학습 범위에 포함된 단어가 없어요.'
 }
@@ -913,7 +920,7 @@ function renderCard() {
     return
   }
   $('#counter').textContent = `${String(cardIndex + 1).padStart(2, '0')} / ${deck.length}`
-  $('#group-label').textContent = studyMode === 'today' ? `${localDateKey(activeStudyDate)} · 랜덤 단어` : studyMode === 'review' ? '스마트 복습' : '취약 단어'
+  $('#group-label').textContent = studyMode === 'today' ? localDateKey(activeStudyDate) : studyMode === 'review' ? '스마트 복습' : '취약 단어'
   $('#word').textContent = word.word
   fitWordToCard()
   $('#reading').textContent = word.reading
@@ -1013,7 +1020,7 @@ function startStudy(mode: StudyMode = 'today', studyDate = new Date()) {
   }
   revealed = false; examplesVisible = settings.autoShowExamples
   home.hidden = true; quiz.hidden = true; study.hidden = false
-  $('#study-heading').textContent = mode === 'today' ? `${localDateKey(studyDate)} 단어 학습` : mode === 'review' ? '스마트 복습' : '취약 단어 복습'
+  $('#study-heading').textContent = mode === 'today' ? '단어 학습' : mode === 'review' ? '스마트 복습' : '취약 단어 복습'
   renderCard()
   if (deck[0] && settings.autoPlayWord) speakJapaneseText(deck[0].reading || deck[0].word)
 }
@@ -1322,6 +1329,7 @@ async function initialize() {
   loadUserSettings()
   updateMenuCounts()
   renderGameProfile()
+  renderJlptDday()
   claimDailyMission('attendanceDays', 5)
   renderDailyMissions(getDailySession().completedIds.length)
   window.setTimeout(() => $('#opening').classList.add('opening-done'), 1400)
