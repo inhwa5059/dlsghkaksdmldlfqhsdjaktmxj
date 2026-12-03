@@ -1072,7 +1072,8 @@ function renderQuiz(announceListening = false) {
   $('#options').replaceChildren(...question.options.map((option) => {
     const button = document.createElement('button'); button.className = `quiz-option${picked === option.id ? ' is-selected' : ''}`; button.type = 'button'
     button.textContent = quizOptionLabel(option, quizMode)
-    button.addEventListener('click', () => { answers[quizIndex] = option.id; renderQuiz() })
+    button.disabled = picked !== null
+    button.addEventListener('click', () => { if (answers[quizIndex] !== null) return; answers[quizIndex] = option.id; renderQuiz() })
     return button
   }))
   $('#feedback').textContent = picked === null ? '보기를 선택하세요.' : picked === question.answer.id ? '🔵 정답이에요!' : '❌ 다시 생각해 봐요.'
@@ -1086,7 +1087,8 @@ function renderQuiz(announceListening = false) {
 }
 
 function quizOptionLabel(word: Word, mode: QuizMode) {
-  if (mode === 'word' || mode === 'kanjiWriting' || mode === 'context') return `${word.word}　${word.reading}`
+  if (mode === 'kanjiWriting' || mode === 'context') return word.word
+  if (mode === 'word') return `${word.word}　${word.reading}`
   if (mode === 'kanjiReading') return word.reading
   return word.meaning
 }

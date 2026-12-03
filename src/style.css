@@ -105,3 +105,4 @@
 .quiz-answer-mark.is-wrong{border-color:#e5a5a0;background:#fff0ee;color:#d34840;font-size:15px}
 .scope-source-toggle{display:inline-flex;align-items:center;gap:7px;cursor:pointer}
 .scope-source-toggle input{width:16px;height:16px;margin:0;accent-color:var(--green)}
+.quiz-option:disabled{cursor:default;opacity:1}
