@@ -60,14 +60,14 @@ root.innerHTML = `
   </section>
   <main class="shell">
     <header class="topbar"><a class="brand" href="./"><span class="brand-mark">日</span> 이인화의 JLPT</a><div class="topbar-actions"><button id="level-trigger" class="level-trigger" type="button" aria-label="레벨과 경험치 확인" aria-haspopup="dialog"><span id="level-trigger-title">Lv. 1 초보</span><span class="mini-xp-track"><i id="level-trigger-fill"></i></span><small id="level-trigger-xp">0 / 50 XP</small></button><img class="header-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /></div></header>
-    <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /><h2 id="level-dialog-title">레벨 1 · 초보</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 20개 학습하기 <b>+20 XP</b></p><p>퀴즈 20문제 풀기 <b>+20 XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p></section></dialog>
+    <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /><h2 id="level-dialog-title">레벨 1 · 초보</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 20개 학습하기 <b>+20 XP</b></p><p>퀴즈 20문제 풀기 <b>+20 XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p><p>S 등급 보너스 <b>퀴즈 XP +100%</b></p><p>A 등급 보너스 <b>퀴즈 XP +50%</b></p><p>문맥구성 고난이도 <b>XP ±2배</b></p></section></dialog>
     <section id="home" class="home-view">
       <div class="intro"><h1>오늘은 어떤 공부를 해볼까요?</h1></div>
       <section id="daily-goal" class="daily-goal" aria-label="오늘의 학습 목표"><div class="goal-heading"><h2>오늘의 학습 목표</h2><span id="goal-count">0 / 20개</span></div><div id="goal-track" class="goal-track" role="progressbar" aria-label="오늘 학습한 단어" aria-valuemin="0" aria-valuemax="20" aria-valuenow="0"><span id="goal-fill"></span></div><p id="goal-caption">오늘의 단어를 학습해 목표를 채워 보세요.</p><div id="daily-missions" class="daily-missions" aria-label="오늘의 미션"></div></section>
       <div id="home-menu">
         <div class="home-tiles" aria-label="학습 메뉴">
           <button id="tile-today" class="home-tile tile-today" type="button"><span class="tile-icon">📖</span><span class="tile-title">오늘의 단어</span><small id="today-tile-copy">랜덤 단어 20개</small></button>
-          <button id="tile-quiz" class="home-tile tile-quiz" type="button"><span class="tile-icon">✦</span><span class="tile-title">퀴즈 도전</span></button>
+          <button id="tile-quiz" class="home-tile tile-quiz" type="button"><span class="tile-icon">✦</span><span class="tile-title">퀴즈 도전</span><small>100점에 도전</small></button>
           <button id="tile-review" class="home-tile tile-review" type="button"><span class="tile-icon">↻</span><span class="tile-title">복습 세션</span><small id="review-tile-copy">복습할 단어 불러오는 중</small></button>
           <button id="tile-jpop" class="home-tile tile-jpop" type="button"><span class="tile-icon">♫</span><span class="tile-title">JPOP</span><small>가사 읽기</small></button>
         </div>
@@ -156,7 +156,7 @@ root.innerHTML = `
       <div class="mark-controls" aria-label="학습 결과 표시"><button class="mark-button hard" data-mark="hard" type="button"><b>⚡</b>어려움<small>10분 후</small></button><button class="mark-button good" data-mark="good" type="button"><b>✓</b>좋음<small>1일 후</small></button><button class="mark-button perfect" data-mark="perfect" type="button"><b>✦</b>완벽<small>다시 안 나옴</small></button></div>
       <section id="empty-state" class="empty-state" hidden><span>✦</span><h2 id="empty-title">이번 세션을 마쳤어요</h2><p id="empty-message">다음에 다시 만나요.</p><button id="empty-home" class="primary-button" type="button">메인 메뉴</button></section>
     </section>
-    <section id="quiz" class="quiz-view" hidden><button id="quiz-home" class="back-button" type="button">← 메인 메뉴</button><div id="quiz-play"><h1 id="quiz-title"></h1><div class="quiz-progress"><span id="quiz-counter"></span><span id="quiz-total">선택 범위 · 랜덤</span></div><div id="quiz-progress" class="quiz-answer-markers" aria-label="문제별 정답 여부"></div><p id="quiz-instruction" class="subtitle"></p><div class="question-card"><p id="question" class="quiz-question"></p><button id="listen-again" class="listen-button" type="button" hidden>🔊 다시 듣기</button></div><div id="options" class="quiz-options"></div><p id="feedback" class="quiz-feedback" aria-live="polite">보기를 선택하고 정답 확인을 눌러요.</p><button id="quiz-next" class="primary-button" type="button" disabled>정답 확인</button></div><div id="quiz-result" hidden><h1>퀴즈 결과</h1><p id="quiz-score" class="quiz-score"></p><p id="quiz-grade" class="quiz-grade"></p><p id="quiz-xp" class="quiz-xp"></p><p id="quiz-message" class="subtitle"></p><div id="quiz-review" class="quiz-review"></div><button id="quiz-retry" class="primary-button" type="button">같은 퀴즈 다시 풀기</button><button id="quiz-result-home" class="secondary-button" type="button">메인 메뉴</button></div></section>
+    <section id="quiz" class="quiz-view" hidden><button id="quiz-home" class="back-button" type="button">← 메인 메뉴</button><div id="quiz-play"><div class="quiz-title-row"><h1 id="quiz-title"></h1><span id="quiz-difficulty" class="quiz-difficulty" hidden>고난이도</span></div><div class="quiz-progress"><span id="quiz-counter"></span><span id="quiz-total">선택 범위 · 랜덤</span></div><div id="quiz-progress" class="quiz-answer-markers" aria-label="문제별 정답 여부"></div><p id="quiz-instruction" class="subtitle"></p><div class="question-card"><p id="question" class="quiz-question"></p><button id="listen-again" class="listen-button" type="button" hidden>🔊 다시 듣기</button></div><div id="options" class="quiz-options"></div><p id="feedback" class="quiz-feedback" aria-live="polite">보기를 선택하고 정답 확인을 눌러요.</p><button id="quiz-next" class="primary-button" type="button" disabled>정답 확인</button></div><div id="quiz-result" hidden><h1>퀴즈 결과</h1><p id="quiz-score" class="quiz-score"></p><p id="quiz-grade" class="quiz-grade"></p><p id="quiz-xp" class="quiz-xp"></p><p id="quiz-xp-detail" class="quiz-xp-detail"></p><p id="quiz-message" class="subtitle"></p><div id="quiz-review" class="quiz-review"></div><button id="quiz-retry" class="primary-button" type="button">같은 퀴즈 다시 풀기</button><button id="quiz-result-home" class="secondary-button" type="button">메인 메뉴</button></div></section>
     <footer id="jlpt-dday" class="footer"></footer>
     <nav class="bottom-nav" aria-label="주요 메뉴"><button id="nav-home" class="nav-item is-active" type="button" aria-current="page"><span aria-hidden="true">⌂</span>홈</button><button id="nav-scope" class="nav-item" type="button"><span aria-hidden="true">☷</span>학습 범위</button><button id="nav-settings" class="nav-item" type="button"><span aria-hidden="true">⚙</span>설정</button></nav>
     <p id="status" class="sr-only" aria-live="polite"></p>
@@ -218,6 +218,8 @@ let quizIndex = 0
 let quizDone = false
 let quizResultProcessed = false
 let quizXpChange = 0
+let quizBaseXp = 0
+let quizGradeBonus = 0
 let quizHistory: QuizHistoryEntry[] = []
 let gameState: GameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], quizAnswersByDay: {} }
 let savedStories: StoredStory[] = loadStories()
@@ -451,7 +453,13 @@ function renderJlptDday() {
   const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate())
   const examDate = new Date(2027, 11, 5)
   const daysRemaining = Math.ceil((examDate.getTime() - todayMidnight.getTime()) / 86_400_000)
-  $('#jlpt-dday').textContent = daysRemaining > 0 ? `2027년 JLPT D-${daysRemaining}일` : daysRemaining === 0 ? '2027년 JLPT D-Day' : '2027년 JLPT 시험일이 지났어요.'
+  const footer = $('#jlpt-dday')
+  if (daysRemaining > 0) {
+    const prefix = document.createElement('span'); prefix.textContent = '2027년 12월 5일 JLPT D-'
+    const number = document.createElement('strong'); number.className = 'dday-count'; number.textContent = String(daysRemaining)
+    const suffix = document.createElement('span'); suffix.textContent = '일'
+    footer.replaceChildren(prefix, number, suffix)
+  } else footer.textContent = daysRemaining === 0 ? '2027년 12월 5일 JLPT D-Day' : '2027년 12월 5일 JLPT 시험일이 지났어요.'
 }
 
 function saveDailySessions() {
@@ -1048,7 +1056,7 @@ function startQuiz(mode: QuizMode) {
   if (available < 10) { $('#status').textContent = '퀴즈를 시작하려면 현재 학습 범위에 출제 가능한 단어가 10개 이상 필요해요.'; return }
   const nextQuestions = makeQuestions(mode, Math.min(settings.quizCounts[mode], available))
   if (nextQuestions.length < 10) { $('#status').textContent = '현재 학습 범위에서 5지선다 문제를 10개 이상 만들 수 없어요. 학습 범위를 넓혀 주세요.'; return }
-  quizMode = mode; questions = nextQuestions; answers = Array(questions.length).fill(null); quizChecked = Array(questions.length).fill(false); quizIndex = 0; quizDone = false; quizResultProcessed = false; quizXpChange = 0
+  quizMode = mode; questions = nextQuestions; answers = Array(questions.length).fill(null); quizChecked = Array(questions.length).fill(false); quizIndex = 0; quizDone = false; quizResultProcessed = false; quizXpChange = 0; quizBaseXp = 0; quizGradeBonus = 0
   home.hidden = true; study.hidden = true; quiz.hidden = false
   renderQuiz(true)
 }
@@ -1067,9 +1075,14 @@ function renderQuiz(announceListening = false) {
   if (quizDone) {
     const correct = questions.reduce((sum, q, i) => sum + Number(answers[i] === q.answer.id), 0)
     const score = Math.round(correct / questions.length * 100)
+    const grade = score === 100 ? 'S' : score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 70 ? 'C' : 'Fail'
     if (!quizResultProcessed) {
       const xpBefore = gameState.totalXp
-      awardXp(correct - (questions.length - correct))
+      const multiplier = quizMode === 'context' ? 2 : 1
+      quizBaseXp = (correct - (questions.length - correct)) * multiplier
+      const bonusRate = grade === 'S' ? 1 : grade === 'A' ? 0.5 : 0
+      quizGradeBonus = Math.floor(Math.max(0, quizBaseXp) * bonusRate)
+      awardXp(quizBaseXp + quizGradeBonus)
       const today = localDateKey()
       gameState.quizAnswersByDay[today] = (gameState.quizAnswersByDay[today] ?? 0) + questions.length
       saveGameState()
@@ -1077,7 +1090,6 @@ function renderQuiz(announceListening = false) {
       quizXpChange = gameState.totalXp - xpBefore
       saveQuizResult(); quizResultProcessed = true; renderDashboard()
     }
-    const grade = score === 100 ? 'S' : score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 70 ? 'C' : 'Fail'
     const gradeMessages: Record<string, string> = {
       S: '완벽해요! 모든 문제를 맞혔어요. 지금 실력이 정말 탄탄해요!',
       A: '아주 훌륭해요! 거의 완벽한 결과예요. 이 흐름을 이어가 봐요.',
@@ -1090,6 +1102,9 @@ function renderQuiz(announceListening = false) {
     $('#quiz-score').replaceChildren(scoreLabel, correctLabel)
     $('#quiz-grade').textContent = `${grade} 등급`
     $('#quiz-xp').textContent = quizXpChange > 0 ? `경험치 +${quizXpChange} XP 획득` : quizXpChange < 0 ? `경험치 ${quizXpChange} XP` : '경험치 변동 없음 · 0 XP'
+    const baseXpText = quizBaseXp > 0 ? `+${quizBaseXp}` : String(quizBaseXp)
+    const bonusXpText = quizGradeBonus > 0 ? `+${quizGradeBonus}` : '0'
+    $('#quiz-xp-detail').textContent = `퀴즈 XP ${baseXpText} · 등급 보너스 ${bonusXpText} XP${quizMode === 'context' ? ' · 고난이도 2배 적용' : ''}`
     $('#quiz-message').textContent = gradeMessages[grade]
     const missed = questions.flatMap((q, i) => answers[i] === q.answer.id ? [] : [{ q, selected: q.options.find((w) => w.id === answers[i]) }])
     const review = $('#quiz-review')
@@ -1106,6 +1121,7 @@ function renderQuiz(announceListening = false) {
   if (!question) return
   const title: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성' }
   $('#quiz-title').textContent = title[quizMode]
+  $('#quiz-difficulty').toggleAttribute('hidden', quizMode !== 'context')
   $('#quiz-counter').textContent = `${quizIndex + 1} / ${questions.length}`
   $('#quiz-total').textContent = `${questions.length}문제 · 선택 범위 랜덤`
   const instruction: Record<QuizMode, string> = { meaning: '일본어 단어의 뜻을 고르세요.', word: '뜻에 맞는 일본어 단어를 고르세요.', listening: '발음을 듣고 해당하는 뜻을 고르세요.', kanjiReading: '한자를 보고 요미가나를 고르세요.', kanjiWriting: '요미가나에 맞는 한자 표기를 고르세요.', context: '빈칸에 들어갈 알맞은 단어를 고르세요.' }
