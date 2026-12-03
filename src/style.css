@@ -226,3 +226,22 @@ html{touch-action:manipulation}
 :root[data-theme="dark"]{--option-number-bg:#34463a;--option-number-fg:#d4e6d7}
 :root[data-theme="dark"] .quiz-option.is-selected .quiz-option-number{background:#46694d;color:#edf6ef}
 :root[data-theme="dark"] .quiz-xp{border-color:#3b5641;background:#26382b;color:#a9d4b0}
+:root[data-theme="dark"] .goal-caption,
+:root[data-theme="dark"] .daily-mission strong,
+:root[data-theme="dark"] .daily-mission small{color:#d0ddd2}
+.daily-goal>p#goal-caption{font-size:14px}
+.daily-mission strong{font-size:14px}
+.daily-mission small{font-size:13px}
+.home-tile{display:grid;grid-template-columns:42px minmax(0,1fr);grid-template-rows:auto auto;align-content:center;align-items:center;gap:3px 10px}
+.home-tile .tile-icon{grid-column:1;grid-row:1 / span 2;margin:0}
+.home-tile .tile-title{grid-column:2;grid-row:1;font-size:16px}
+.home-tile small{grid-column:2;grid-row:2;margin-top:1px;font-size:12px}
+.meaning-question{display:grid;justify-items:center;gap:1px}
+.meaning-question .meaning-kanji{font-size:1.12em;line-height:1.25}
+.meaning-question .meaning-reading{color:#728776;font-size:.55em;font-weight:500;letter-spacing:.06em;line-height:1.35}
+.question-card.listening-prompt .quiz-question,
+.question-card.context-prompt .quiz-question{font-size:clamp(13px,3.5vw,18px);line-height:1.6}
+.quiz-score{display:flex;align-items:baseline;justify-content:center;gap:9px}
+.quiz-score small{color:#879187;font-size:16px;font-weight:500}
+:root[data-theme="dark"] .meaning-question .meaning-reading{color:#a8c0ac}
+:root[data-theme="dark"] .quiz-score small{color:#aab7ac}

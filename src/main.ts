@@ -62,14 +62,14 @@ root.innerHTML = `
     <header class="topbar"><a class="brand" href="./"><span class="brand-mark">日</span> 이인화의 JLPT 단어 암기장</a><div class="topbar-actions"><button id="level-trigger" class="level-trigger" type="button" aria-label="레벨과 경험치 확인" aria-haspopup="dialog"><span id="level-trigger-title">Lv. 1 초보</span><span class="mini-xp-track"><i id="level-trigger-fill"></i></span><small id="level-trigger-xp">0 / 50 XP</small></button><img class="header-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /></div></header>
     <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /><h2 id="level-dialog-title">레벨 1 · 초보</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 20개 학습하기 <b>+20 XP</b></p><p>퀴즈 20문제 풀기 <b>+20 XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p></section></dialog>
     <section id="home" class="home-view">
-      <div class="intro"><h1>오늘은 어떤 공부를 해볼까요?</h1><p class="subtitle">원하는 학습을 골라 바로 시작해요.</p></div>
+      <div class="intro"><h1>오늘은 어떤 공부를 해볼까요?</h1></div>
       <section id="daily-goal" class="daily-goal" aria-label="오늘의 학습 목표"><div class="goal-heading"><h2>오늘의 학습 목표</h2><span id="goal-count">0 / 20개</span></div><div id="goal-track" class="goal-track" role="progressbar" aria-label="오늘 학습한 단어" aria-valuemin="0" aria-valuemax="20" aria-valuenow="0"><span id="goal-fill"></span></div><p id="goal-caption">오늘의 단어를 학습해 목표를 채워 보세요.</p><div id="daily-missions" class="daily-missions" aria-label="오늘의 미션"></div></section>
       <div id="home-menu">
         <div class="home-tiles" aria-label="학습 메뉴">
-          <button id="tile-today" class="home-tile tile-today" type="button"><span class="tile-icon">📖</span><span class="tile-title">오늘의 단어 학습</span><small id="today-tile-copy">랜덤 단어 20개</small></button>
+          <button id="tile-today" class="home-tile tile-today" type="button"><span class="tile-icon">📖</span><span class="tile-title">오늘의 단어</span><small id="today-tile-copy">랜덤 단어 20개</small></button>
           <button id="tile-quiz" class="home-tile tile-quiz" type="button"><span class="tile-icon">✦</span><span class="tile-title">퀴즈 도전</span><small>여섯 가지 방식으로 풀기</small></button>
           <button id="tile-review" class="home-tile tile-review" type="button"><span class="tile-icon">↻</span><span class="tile-title">복습 세션</span><small id="review-tile-copy">복습할 단어 불러오는 중</small></button>
-          <button id="tile-jpop" class="home-tile tile-jpop" type="button"><span class="tile-icon">♫</span><span class="tile-title">JPOP 가사</span><small>가수와 노래를 골라 가사 읽기</small></button>
+          <button id="tile-jpop" class="home-tile tile-jpop" type="button"><span class="tile-icon">♫</span><span class="tile-title">JPOP</span><small>가수와 노래를 골라 가사 읽기</small></button>
         </div>
         <p class="home-note">학습 결과는 이 브라우저에 저장돼요.</p>
       </div>
@@ -510,7 +510,7 @@ function renderDailyGoal() {
   $('#goal-count').textContent = `${count} / 20개`
   $('#goal-fill').style.width = `${count * 5}%`
   $('#goal-track').setAttribute('aria-valuenow', String(count))
-  $('#goal-caption').textContent = count >= 20 ? '오늘의 학습 목표를 달성했어요! 멋져요.' : `오늘 ${20 - count}개를 더 학습하면 목표를 달성해요.`
+  $('#goal-caption').textContent = count >= 20 ? '오늘의 학습 목표를 달성했어요! 멋져요.' : `오늘 ${20 - count}개를 학습하면 목표를 달성해요.`
   if (count >= 20) claimDailyMission('wordMissionDays', 20)
   renderDailyMissions(count)
 }
@@ -1073,7 +1073,9 @@ function renderQuiz(announceListening = false) {
       C: '꾸준히 풀어낸 점이 좋아요. 틀린 단어를 다시 익히고 도전해 봐요.',
       Fail: '이번엔 아쉬웠지만 괜찮아요. 오답을 차근차근 복습하면 다음엔 더 잘할 수 있어요.',
     }
-    $('#quiz-score').textContent = `${score}점 / 100점 · ${correct} / ${questions.length} 정답`
+    const scoreLabel = document.createElement('span'); scoreLabel.textContent = `${score}점`
+    const correctLabel = document.createElement('small'); correctLabel.textContent = `(${correct}/${questions.length})`
+    $('#quiz-score').replaceChildren(scoreLabel, correctLabel)
     $('#quiz-grade').textContent = `${grade} 등급`
     $('#quiz-xp').textContent = quizXpChange > 0 ? `경험치 +${quizXpChange} XP 획득` : quizXpChange < 0 ? `경험치 ${quizXpChange} XP` : '경험치 변동 없음 · 0 XP'
     $('#quiz-message').textContent = gradeMessages[grade]
@@ -1097,12 +1099,24 @@ function renderQuiz(announceListening = false) {
   const instruction: Record<QuizMode, string> = { meaning: '일본어 단어의 뜻을 고르세요.', word: '뜻에 맞는 일본어 단어를 고르세요.', listening: '발음을 듣고 해당하는 뜻을 고르세요.', kanjiReading: '한자를 보고 요미가나를 고르세요.', kanjiWriting: '요미가나에 맞는 한자 표기를 고르세요.', context: '빈칸에 들어갈 알맞은 단어를 고르세요.' }
   $('#quiz-instruction').textContent = instruction[quizMode]
   const prompt = $('#question')
+  prompt.classList.toggle('meaning-question', quizMode === 'meaning')
   if (quizMode === 'context' && question.example) {
     const escapedReading = question.answer.reading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const conjugatedForm = new RegExp(`[一-龯々ぁ-ゖァ-ヺー]+(?=\\(${escapedReading}\\))`)
     const redacted = question.example.example.replace(conjugatedForm, '＿＿＿＿')
     prompt.textContent = redacted.includes('＿＿＿＿') ? redacted : question.example.example.replace(question.answer.word, '＿＿＿＿')
-  } else prompt.textContent = quizMode === 'meaning' ? `${question.answer.word}　${question.answer.reading}` : quizMode === 'word' ? question.answer.meaning : quizMode === 'kanjiReading' ? question.answer.word : quizMode === 'kanjiWriting' ? question.answer.reading : '단어를 듣고 뜻을 골라보세요.'
+  } else if (quizMode === 'meaning') {
+    prompt.classList.add('meaning-question')
+    const kanji = document.createElement('span'); kanji.className = 'meaning-kanji'; kanji.textContent = question.answer.word
+    const reading = document.createElement('span'); reading.className = 'meaning-reading'; reading.textContent = question.answer.reading
+    prompt.replaceChildren(kanji, reading)
+  } else {
+    prompt.classList.remove('meaning-question')
+    prompt.textContent = quizMode === 'word' ? question.answer.meaning : quizMode === 'kanjiReading' ? question.answer.word : quizMode === 'kanjiWriting' ? question.answer.reading : '단어를 듣고 뜻을 골라보세요.'
+  }
+  const questionCard = document.querySelector('.question-card')!
+  questionCard.classList.toggle('listening-prompt', quizMode === 'listening')
+  questionCard.classList.toggle('context-prompt', quizMode === 'context')
   const listenAgain = $('#listen-again') as HTMLButtonElement
   listenAgain.hidden = quizMode !== 'listening'
   if (announceListening && quizMode === 'listening') speakQuizQuestion()
@@ -1132,7 +1146,7 @@ function renderQuiz(announceListening = false) {
 
 function quizOptionLabel(word: Word, mode: QuizMode) {
   if (mode === 'kanjiWriting' || mode === 'context') return word.word
-  if (mode === 'word') return `${word.word}　${word.reading}`
+  if (mode === 'word') return `${word.word} (${word.reading})`
   if (mode === 'kanjiReading') return word.reading
   return word.meaning
 }
