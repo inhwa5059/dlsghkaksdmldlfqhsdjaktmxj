@@ -306,3 +306,24 @@ html{touch-action:manipulation}
 :root[data-theme="dark"] .learning-dashboard .calendar-day.is-partial{background:#3a3524}
 :root[data-theme="dark"] .learning-dashboard .calendar-day.is-complete{background:#274133}
 :root[data-theme="dark"] .month-total{color:#8fd0a0}
+
+/* 학습 결과 버튼: 크게 + 색 */
+.mark-controls{gap:10px}
+.mark-button{min-height:92px;gap:4px;border-width:1.5px;border-radius:16px;font-size:18px;font-weight:800}
+.mark-button b{font-size:26px;line-height:1}
+.mark-button small{font-size:12px;font-weight:600}
+.mark-button.hard{border-color:#f2b2c8;background:#fde6ee;color:#b0305c}
+.mark-button.hard small{color:#c4678a}
+.mark-button.good{border-color:#9fd0ee;background:#e0f2fc;color:#1d6a9c}
+.mark-button.good small{color:#5a9bc3}
+.mark-button.easy{border-color:#c8b9ee;background:#eee8fb;color:#6a4fb2}
+.mark-button.easy small{color:#907ac8}
+.mark-button:hover{filter:brightness(.97)}
+:root[data-theme="dark"] .mark-button.hard{border-color:#7a3a52;background:#3a2530;color:#f4b8cd}
+:root[data-theme="dark"] .mark-button.hard small{color:#d493ab}
+:root[data-theme="dark"] .mark-button.good{border-color:#33607f;background:#1f3340;color:#a8d6f2}
+:root[data-theme="dark"] .mark-button.good small{color:#7fb3d3}
+:root[data-theme="dark"] .mark-button.easy{border-color:#5a4a86;background:#2d2842;color:#cfc2f2}
+:root[data-theme="dark"] .mark-button.easy small{color:#a898d6}
+/* 퀴즈 카드의 예문 읽기 버튼 */
+.qwc-read{margin-top:5px}
