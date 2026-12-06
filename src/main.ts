@@ -1353,13 +1353,13 @@ $('#quiz-next').addEventListener('click', () => {
 
 async function initialize() {
   window.addEventListener('resize', fitWordToCard)
-  const [wordResponse, exampleResponse, jpopResponse] = await Promise.all([fetch(`${import.meta.env.BASE_URL}assets/4f8c2a91.bin`), fetch(`${import.meta.env.BASE_URL}assets/b731e0d4.bin`), fetch(`${import.meta.env.BASE_URL}assets/7ce30b1a.bin`)])
+  const [wordResponse, exampleResponse, jpopResponse] = await Promise.all([fetch(`${import.meta.env.BASE_URL}assets/4f8c2a91.bin`), fetch(`${import.meta.env.BASE_URL}assets/b731e0d4.bin`), fetch(`${import.meta.env.BASE_URL}jpop.json`, { cache: 'no-cache' })])
   if (!wordResponse.ok || !exampleResponse.ok) throw new Error('단어 데이터를 불러오지 못했습니다. DAT 파일을 public 폴더에 확인해 주세요.')
   const [wordData, exampleData] = await Promise.all([decodeData<Word>(wordResponse), decodeData<Example>(exampleResponse)])
   if (!Array.isArray(wordData.items) || wordData.items.length === 0) throw new Error('단어 데이터가 비어 있습니다.')
   words = wordData.items
   if (jpopResponse.ok) {
-    const jpopData = await decodeJpopData(jpopResponse)
+    const jpopData = (await jpopResponse.json()) as JpopData
     jpopSongs = Array.isArray(jpopData.songs) ? jpopData.songs.filter((song) => song && typeof song.id === 'string' && typeof song.artist === 'string' && typeof song.title === 'string' && Array.isArray(song.lyrics)).map((song) => ({ ...song, lyrics: song.lyrics.map((line) => String(line ?? '')) })) : []
   } else $('#jpop-status').textContent = 'JPOP 가사 데이터를 불러오지 못했습니다.'
   examplesById = new Map<number, Example[]>()
@@ -1397,14 +1397,6 @@ async function decodeData<T>(response: Response): Promise<Data<T>> {
   for (let index = 0; index < packed.length; index++) packed[index] ^= key[index % key.length]
   const stream = new Blob([packed.buffer as ArrayBuffer]).stream().pipeThrough(new DecompressionStream('gzip'))
   return JSON.parse(await new Response(stream).text()) as Data<T>
-}
-
-async function decodeJpopData(response: Response): Promise<JpopData> {
-  const packed = new Uint8Array(await response.arrayBuffer())
-  const key = new TextEncoder().encode('jpop-lyrics-local-v1')
-  for (let index = 0; index < packed.length; index++) packed[index] ^= key[index % key.length]
-  const stream = new Blob([packed.buffer as ArrayBuffer]).stream().pipeThrough(new DecompressionStream('gzip'))
-  return JSON.parse(await new Response(stream).text()) as JpopData
 }
 
 initialize().catch((error: unknown) => {
