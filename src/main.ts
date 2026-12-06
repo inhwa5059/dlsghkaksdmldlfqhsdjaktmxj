@@ -16,7 +16,7 @@ type Word = {
 }
 type Data<T> = { version?: string; count?: number; items: T[] }
 type Example = { id: number; word: string; example: string; meaning: string }
-type Mark = 'hard' | 'good' | 'perfect'
+type Mark = 'hard' | 'good' | 'easy'
 type RecordMark = { mark: Mark; at: number }
 type ScopeKey = 'sources' | 'categories' | 'partsOfSpeech'
 type ScopeSelection = Record<ScopeKey, string[]> & { sourceCategories: Record<string, string[]> }
@@ -37,7 +37,7 @@ const SETTINGS_KEY = 'iinwha-jlpt.settings.v1'
 const DAILY_SESSIONS_KEY = 'iinwha-jlpt.daily-sessions.v1'
 const QUIZ_HISTORY_KEY = 'iinwha-jlpt.quiz-history.v1'
 const GAME_STATE_KEY = 'iinwha-jlpt.game-state.v1'
-const delays: Record<Mark, number> = { hard: 10 * 60_000, good: 24 * 60 * 60_000, perfect: Infinity }
+const delays: Record<Mark, number> = { hard: 10 * 60_000, good: 24 * 60 * 60_000, easy: 7 * 24 * 60 * 60_000 }
 const QUIZ_COUNTS = [10, 15, 20, 25, 30]
 const SOURCE_ORDER = ['한끝 기출', '한끝 예상', '알짜 보카']
 const CATEGORY_ORDER: Record<string, string[]> = {
@@ -66,21 +66,15 @@ root.innerHTML = `
       <section id="daily-goal" class="daily-goal" aria-label="오늘의 학습 목표"><div class="goal-heading"><h2>오늘의 학습 목표</h2><span id="goal-count">0 / 20개</span></div><div id="goal-track" class="goal-track" role="progressbar" aria-label="오늘 학습한 단어" aria-valuemin="0" aria-valuemax="20" aria-valuenow="0"><span id="goal-fill"></span></div><p id="goal-caption">오늘의 단어를 학습해 목표를 채워 보세요.</p><div id="daily-missions" class="daily-missions" aria-label="오늘의 미션"></div></section>
       <div id="home-menu">
         <div class="home-tiles" aria-label="학습 메뉴">
-          <button id="tile-today" class="home-tile tile-today" type="button"><span class="tile-icon">📖</span><span class="tile-title">오늘의 단어</span><small id="today-tile-copy">랜덤 단어 20개</small></button>
+          <button id="tile-today" class="home-tile tile-today" type="button"><span class="tile-icon">📖</span><span class="tile-title">단어 학습</span><small id="today-tile-copy">학습 범위의 단어</small></button>
           <button id="tile-quiz" class="home-tile tile-quiz" type="button"><span class="tile-icon">✦</span><span class="tile-title">퀴즈 도전</span><small>100점에 도전</small></button>
           <button id="tile-review" class="home-tile tile-review" type="button"><span class="tile-icon">↻</span><span class="tile-title">복습 세션</span><small id="review-tile-copy">복습할 단어 불러오는 중</small></button>
           <button id="tile-jpop" class="home-tile tile-jpop" type="button"><span class="tile-icon">♫</span><span class="tile-title">JPOP</span><small>가사 읽기</small></button>
         </div>
       </div>
-      <section id="learning-dashboard" class="learning-dashboard"><div class="dashboard-heading"><h2>이번 주 학습 기록</h2><button id="learned-summary-toggle" type="button" aria-expanded="false">학습한 단어 <strong id="learned-total">0개</strong>⌄</button></div><div id="weekly-chart" class="weekly-chart" aria-label="이번 주 요일별 학습 단어 수"></div><section id="daily-history" class="history-panel" hidden><div id="daily-history-list" class="history-list"></div></section><div class="dashboard-heading recent-heading"><h2>최근 퀴즈</h2><button id="quiz-summary-toggle" type="button" aria-expanded="false">전체 기록⌄</button></div><div id="dashboard-recent-quizzes" class="dashboard-recent-quizzes"></div><section id="quiz-history" class="history-panel" hidden><div id="recent-quiz-history" class="history-list"></div></section></section>
+      <section id="learning-dashboard" class="learning-dashboard"><div class="dashboard-heading"><h2>이번 주 학습 기록</h2><button id="learned-summary-toggle" type="button" aria-expanded="false">학습한 단어 <strong id="learned-total">0개</strong>⌄</button></div><div id="weekly-chart" class="weekly-chart" aria-label="이번 주 요일별 학습 단어 수"></div><section id="daily-history" class="history-panel" hidden><div id="daily-history-list" class="history-list"></div></section><div class="dashboard-heading month-heading"><h2>이번 달 학습 기록</h2><span id="month-total" class="month-total"></span></div><div class="calendar-month-nav"><button id="calendar-prev" type="button" aria-label="이전 달">‹</button><h3 id="calendar-title"></h3><button id="calendar-next" type="button" aria-label="다음 달">›</button></div><div class="calendar-weekdays" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div id="daily-calendar-grid" class="daily-calendar-grid" aria-label="날짜별 학습한 단어 수"></div><div class="dashboard-heading recent-heading"><h2>최근 퀴즈</h2><button id="quiz-summary-toggle" type="button" aria-expanded="false">전체 기록⌄</button></div><div id="dashboard-recent-quizzes" class="dashboard-recent-quizzes"></div><section id="quiz-history" class="history-panel" hidden><div id="recent-quiz-history" class="history-list"></div></section></section>
       <div id="home-subview" hidden>
         <button id="subview-back" class="back-button" type="button">← 메인 메뉴</button>
-        <section id="daily-calendar" class="menu-panel daily-calendar-panel" hidden>
-          <h2>공부할 날짜를 선택해 주세요</h2><p id="daily-progress-copy" class="subtitle"></p>
-          <div class="calendar-month-nav"><button id="calendar-prev" type="button" aria-label="이전 달">‹</button><h3 id="calendar-title"></h3><button id="calendar-next" type="button" aria-label="다음 달">›</button></div>
-          <div class="calendar-weekdays" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
-          <div id="daily-calendar-grid" class="daily-calendar-grid" aria-label="학습 날짜"></div>
-        </section>
         <section id="quiz-modes" class="menu-panel" hidden>
           <h2>퀴즈 종류를 골라주세요</h2><p class="subtitle">선택한 학습 범위에서 설정한 문제 수만큼 풀어요.</p>
           <div class="menu-options">
@@ -153,7 +147,7 @@ root.innerHTML = `
       <div class="progress-row"><span id="counter" class="counter"></span><span id="group-label" class="group-label"></span></div>
       <div id="card-shell" class="card-shell"><button id="flashcard" class="flashcard" type="button" aria-expanded="false"><span class="flashcard-inner"><span class="face front"><span class="card-top"><span class="card-dot"></span><span>눌러서 발음과 뜻 보기</span><span id="importance" class="importance" hidden></span></span><span class="word-block"><span id="word" class="word"></span><span id="reading" class="reading" hidden></span></span><span class="card-meta"><span id="part-of-speech"></span><span id="word-origin"></span></span></span><span class="face back" aria-hidden="true"><span id="back-word" class="back-word"></span><span id="back-reading" class="back-reading"></span><span id="meaning" class="meaning"></span><span id="back-pos" class="back-pos"></span><span class="back-hint">눌러서 단어 보기</span></span></span></button><section id="examples-panel" class="examples-panel" hidden><div class="examples-heading"><span>예문</span><span id="examples-count"></span></div><ol id="examples-list" class="examples-list"></ol></section></div>
       <div class="study-tools"><button id="speak" class="tool-button" type="button">◖))) 발음 듣기</button><button id="toggle-examples" class="tool-button" type="button" aria-expanded="false">☰ 예문과 해석</button></div>
-      <div class="mark-controls" aria-label="학습 결과 표시"><button class="mark-button hard" data-mark="hard" type="button"><b>⚡</b>어려움<small>10분 후</small></button><button class="mark-button good" data-mark="good" type="button"><b>✓</b>좋음<small>1일 후</small></button><button class="mark-button perfect" data-mark="perfect" type="button"><b>✦</b>완벽<small>다시 안 나옴</small></button></div>
+      <div class="mark-controls" aria-label="학습 결과 표시"><button class="mark-button hard" data-mark="hard" type="button"><b>⚡</b>어려움<small>10분 후</small></button><button class="mark-button good" data-mark="good" type="button"><b>✓</b>좋음<small>1일 후</small></button><button class="mark-button easy" data-mark="easy" type="button"><b>✦</b>쉬움<small>7일 후</small></button></div>
       <section id="empty-state" class="empty-state" hidden><span>✦</span><h2 id="empty-title">이번 세션을 마쳤어요</h2><p id="empty-message">다음에 다시 만나요.</p><button id="empty-home" class="primary-button" type="button">메인 메뉴</button></section>
     </section>
     <section id="quiz" class="quiz-view" hidden><button id="quiz-home" class="back-button" type="button">← 메인 메뉴</button><div id="quiz-play"><div class="quiz-title-row"><h1 id="quiz-title"></h1><span id="quiz-difficulty" class="quiz-difficulty" hidden>고난이도</span></div><div class="quiz-progress"><span id="quiz-counter"></span><span id="quiz-total">선택 범위 · 랜덤</span></div><div id="quiz-progress" class="quiz-answer-markers" aria-label="문제별 정답 여부"></div><p id="quiz-instruction" class="subtitle"></p><div class="question-card"><p id="question" class="quiz-question"></p><button id="listen-again" class="listen-button" type="button" hidden>🔊 다시 듣기</button></div><div id="options" class="quiz-options"></div><p id="feedback" class="quiz-feedback" aria-live="polite">보기를 선택하고 정답 확인을 눌러요.</p><button id="quiz-next" class="primary-button" type="button" disabled>정답 확인</button><div id="quiz-word-card" class="quiz-word-card" aria-label="방금 푼 단어 카드" hidden></div></div><div id="quiz-result" hidden><h1>퀴즈 결과</h1><p id="quiz-score" class="quiz-score"></p><p id="quiz-grade" class="quiz-grade"></p><p id="quiz-xp" class="quiz-xp"></p><p id="quiz-xp-detail" class="quiz-xp-detail"></p><p id="quiz-message" class="subtitle"></p><div id="quiz-review" class="quiz-review"></div><button id="quiz-retry" class="primary-button" type="button">같은 퀴즈 다시 풀기</button><button id="quiz-result-home" class="secondary-button" type="button">메인 메뉴</button></div></section>
@@ -170,7 +164,6 @@ const homeGoal = $('#daily-goal')
 const learningDashboard = $('#learning-dashboard')
 const quizModes = $('#quiz-modes')
 const reviewModes = $('#review-modes')
-const dailyCalendarPanel = $('#daily-calendar')
 const dailyCalendarGrid = $('#daily-calendar-grid') as HTMLDivElement
 const study = $('#study')
 const quiz = $('#quiz')
@@ -207,8 +200,6 @@ let marks: Record<number, RecordMark> = {}
 let scopeSelection: ScopeSelection = { sources: [], categories: [], partsOfSpeech: [], sourceCategories: {} }
 let settings: AppSettings = { ...DEFAULT_SETTINGS }
 let dailySessions: Record<string, DailySession> = {}
-let activeDailySession: DailySession | null = null
-let activeStudyDate = new Date()
 let calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
 let quizMode: QuizMode = 'meaning'
 let questions: Question[] = []
@@ -251,7 +242,7 @@ function shuffled<T>(items: T[]) {
 
 function isDue(word: Word) {
   const record = marks[word.id]
-  return Boolean(record && record.mark !== 'perfect' && record.at + delays[record.mark] <= Date.now())
+  return Boolean(record && record.at + delays[record.mark] <= Date.now())
 }
 
 function isWeak(word: Word) {
@@ -580,6 +571,7 @@ function renderDashboard() {
     const date = document.createElement('span'); date.textContent = new Date(`${item.date}T00:00:00`).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' })
     const count = document.createElement('strong'); count.textContent = `${item.count}개`; row.append(date, count); return row
   }) : [Object.assign(document.createElement('p'), { className: 'history-empty', textContent: '아직 학습 기록이 없어요.' })]))
+  renderMonthlyCalendar()
   const modeLabels: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성' }
   const validHistory = quizHistory.slice().sort((a, b) => b.completedAt.localeCompare(a.completedAt))
   $('#dashboard-recent-quizzes').replaceChildren(...(validHistory.length ? validHistory.slice(0, 3).map((item) => {
@@ -844,71 +836,59 @@ function showJpopPage() {
   renderJpopArtistOptions(); renderJpopSongOptions(); setActiveNav('nav-home')
 }
 
-function getDailySession(date = new Date()) {
-  const key = localDateKey(date)
-  const scopedWords = getScopedWords()
-  const targetCount = Math.min(20, scopedWords.length)
-  const scopedIds = new Set(scopedWords.map((word) => word.id))
-  const previous = dailySessions[key]
-  const wordIds = [...new Set(previous?.wordIds ?? [])].filter((id) => scopedIds.has(id))
-  const completedIds = [...new Set(previous?.completedIds ?? [])].filter((id) => wordIds.includes(id))
-  const existingIds = new Set(wordIds)
-  const missing = shuffled(scopedWords.filter((word) => !existingIds.has(word.id))).slice(0, Math.max(0, targetCount - wordIds.length))
-  wordIds.push(...missing.map((word) => word.id))
-  const session = { wordIds, completedIds }
-  if (!previous || JSON.stringify(previous) !== JSON.stringify(session)) {
-    dailySessions[key] = session
-    saveDailySessions()
-  }
-  return session
+function getDailySession(date = new Date()): DailySession {
+  return dailySessions[localDateKey(date)] ?? { wordIds: [], completedIds: [] }
+}
+
+function learnedCount(session?: DailySession) {
+  return session ? new Set(session.completedIds.filter((id) => session.wordIds.includes(id))).size : 0
+}
+
+/** 단어를 학습(어려움/좋음/쉬움 표시)할 때마다 오늘 학습한 단어로 기록한다. 같은 단어는 하루에 한 번만 센다. */
+function recordLearnedWord(wordId: number) {
+  const key = localDateKey()
+  const session = dailySessions[key] ?? { wordIds: [], completedIds: [] }
+  if (!session.wordIds.includes(wordId)) session.wordIds.push(wordId)
+  if (!session.completedIds.includes(wordId)) session.completedIds.push(wordId)
+  dailySessions[key] = session
+  saveDailySessions()
+  if (session.completedIds.length >= 20) claimDailyMission('wordMissionDays', 20)
 }
 
 function renderDailyProgress() {
-  const session = getDailySession()
-  const done = session.completedIds.filter((id) => session.wordIds.includes(id)).length
-  const target = session.wordIds.length
-  $('#today-tile-copy').textContent = `(${done}/${target})`
-  const copy = $('#daily-progress-copy')
-  if (copy) copy.textContent = target ? `오늘 학습 ${done} / ${target}개${done >= target ? ' · 오늘 목표를 마쳤어요!' : ''}` : '현재 학습 범위에 포함된 단어가 없어요.'
+  $('#today-tile-copy').textContent = `오늘 ${learnedCount(getDailySession())}개 학습`
 }
 
-function renderDailyCalendar() {
+function renderMonthlyCalendar() {
   const today = new Date()
   const year = calendarMonth.getFullYear(); const month = calendarMonth.getMonth()
   $('#calendar-title').textContent = calendarMonth.toLocaleDateString('ko-KR', { year: 'numeric', month: 'long' })
-  const nextButton = $('#calendar-next') as HTMLButtonElement
-  nextButton.disabled = year === today.getFullYear() && month >= today.getMonth()
+  ;($('#calendar-next') as HTMLButtonElement).disabled = year === today.getFullYear() && month >= today.getMonth()
   const blanks: HTMLElement[] = Array.from({ length: new Date(year, month, 1).getDay() }, () => {
     const blank = document.createElement('span'); blank.className = 'calendar-blank'; blank.setAttribute('aria-hidden', 'true'); return blank
   })
   const days = new Date(year, month + 1, 0).getDate()
+  let monthTotal = 0
   const cells = Array.from({ length: days }, (_, index) => {
     const date = new Date(year, month, index + 1)
-    const key = localDateKey(date)
-    const session = dailySessions[key]
-    const total = session?.wordIds.length ?? 0
-    const complete = session?.completedIds.filter((id) => session.wordIds.includes(id)).length ?? 0
-    const isToday = key === localDateKey(today)
-    const isFuture = date > new Date(today.getFullYear(), today.getMonth(), today.getDate())
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = `calendar-day${isToday ? ' is-today' : ''}${total > 0 && complete >= total ? ' is-complete' : complete > 0 ? ' is-partial' : ''}${date.getDay() === 0 ? ' is-sunday' : date.getDay() === 6 ? ' is-saturday' : ''}`
-    button.disabled = isFuture
-    button.setAttribute('aria-label', `${month + 1}월 ${index + 1}일${isToday ? ', 오늘' : ''}${total ? `, ${complete}/${total}개 학습` : ''}`)
-    const status = total && complete >= total ? '✓' : complete ? '•' : ''
-    button.innerHTML = `<span>${index + 1}</span><small>${status}</small>`
-    button.addEventListener('click', () => startStudy('today', date))
-    return button
+    const count = learnedCount(dailySessions[localDateKey(date)])
+    monthTotal += count
+    const isToday = localDateKey(date) === localDateKey(today)
+    const cell = document.createElement('div')
+    cell.className = `calendar-day${isToday ? ' is-today' : ''}${count >= 20 ? ' is-complete' : count > 0 ? ' is-partial' : ''}${date.getDay() === 0 ? ' is-sunday' : date.getDay() === 6 ? ' is-saturday' : ''}`
+    cell.setAttribute('aria-label', `${month + 1}월 ${index + 1}일${isToday ? ', 오늘' : ''}: ${count}개 학습`)
+    cell.innerHTML = `<span>${index + 1}</span><small>${count || ''}</small>`
+    return cell
   })
+  $('#month-total').textContent = `총 ${monthTotal}개`
   dailyCalendarGrid.replaceChildren(...blanks, ...cells)
 }
 
-function showHomeSubview(view: 'calendar' | 'quiz' | 'review') {
+function showHomeSubview(view: 'quiz' | 'review') {
   homeMenu.hidden = true
   homeGoal.hidden = true
   learningDashboard.hidden = true
   homeSubview.hidden = false
-  dailyCalendarPanel.hidden = view !== 'calendar'
   quizModes.hidden = view !== 'quiz'
   reviewModes.hidden = view !== 'review'
 }
@@ -921,14 +901,14 @@ function renderCard() {
   document.querySelector('.mark-controls')!.toggleAttribute('hidden', !hasCards)
   emptyState.toggleAttribute('hidden', hasCards)
   if (!word) {
-    $('#empty-title').textContent = deck.length ? '이번 세션을 마쳤어요' : studyMode === 'today' ? '학습할 단어가 없어요' : '복습할 단어가 없어요'
+    $('#empty-title').textContent = deck.length ? '이번 세션을 마쳤어요' : studyMode === 'today' ? '새로 학습할 단어가 없어요' : '복습할 단어가 없어요'
     $('#empty-message').textContent = deck.length
-      ? '좋아요! 다음에 다시 랜덤 단어를 만나봐요.'
-      : studyMode === 'today' ? '학습 범위를 확인해 주세요.' : studyMode === 'review' ? '아직 복습 시간이 된 단어가 없어요.' : '아직 어려움으로 표시한 단어가 없어요.'
+      ? '좋아요! 다음에 다시 만나요.'
+      : studyMode === 'today' ? '학습 범위의 단어를 모두 학습했어요. 복습할 단어는 복습 세션에서 만날 수 있어요.' : studyMode === 'review' ? '아직 복습 시간이 된 단어가 없어요.' : '아직 어려움으로 표시한 단어가 없어요.'
     return
   }
-  $('#counter').textContent = `${String(cardIndex + 1).padStart(2, '0')} / ${deck.length}`
-  $('#group-label').textContent = studyMode === 'today' ? localDateKey(activeStudyDate) : studyMode === 'review' ? '스마트 복습' : '취약 단어'
+  $('#counter').textContent = studyMode === 'today' ? `오늘 ${learnedCount(getDailySession())}개 학습` : `${String(cardIndex + 1).padStart(2, '0')} / ${deck.length}`
+  $('#group-label').textContent = studyMode === 'today' ? `남은 단어 ${deck.length - cardIndex}개` : studyMode === 'review' ? '스마트 복습' : '취약 단어'
   $('#word').textContent = word.word
   fitWordToCard()
   $('#reading').textContent = word.reading
@@ -1010,22 +990,38 @@ function hideReadingAnnotations(text: string) {
   return text.replace(/[（(][ぁ-ゖァ-ヺー・]+[）)]/g, '')
 }
 
-function startStudy(mode: StudyMode = 'today', studyDate = new Date()) {
+function buildStudyDeck(scopedWords: Word[]): Word[] {
+  // 아직 학습하지 않은 단어를 랜덤으로 보여 주고, 복습 시간이 된 단어(어려움 10분·좋음 1일·쉬움 7일 후)를 사이사이에 끼워 넣는다.
+  const fresh = shuffled(scopedWords.filter((word) => !marks[word.id]))
+  const due = shuffled(scopedWords.filter(isDue))
+  const result: Word[] = []
+  let next = 0
+  fresh.forEach((word, index) => {
+    if (index % 2 === 1 && next < due.length) result.push(due[next++])
+    result.push(word)
+  })
+  result.push(...due.slice(next))
+  return result
+}
+
+/** 학습 중에 복습 시간이 된 단어(예: 10분이 지난 '어려움')를 바로 다음 카드로 끼워 넣는다. */
+function injectDueWords() {
+  if (studyMode !== 'today') return
+  const queued = new Set(deck.slice(cardIndex).map((word) => word.id))
+  const due = shuffled(getScopedWords().filter((word) => isDue(word) && !queued.has(word.id)))
+  if (due.length) deck.splice(cardIndex, 0, ...due)
+}
+
+function startStudy(mode: StudyMode = 'today') {
   studyMode = mode
   const scopedWords = getScopedWords()
-  activeStudyDate = studyDate
   if (mode === 'today') {
-    activeDailySession = getDailySession(studyDate)
-    const wordsById = new Map(scopedWords.map((word) => [word.id, word]))
-    deck = activeDailySession.wordIds.flatMap((id) => wordsById.has(id) ? [wordsById.get(id)!] : [])
-    const nextIndex = deck.findIndex((word) => !activeDailySession!.completedIds.includes(word.id))
-    cardIndex = nextIndex < 0 ? deck.length : nextIndex
+    deck = buildStudyDeck(scopedWords)
   } else {
-    activeDailySession = null
     const pool = scopedWords.filter(mode === 'review' ? isDue : isWeak)
     deck = shuffled(pool).slice(0, 20)
-    cardIndex = 0
   }
+  cardIndex = 0
   revealed = false; examplesVisible = settings.autoShowExamples
   home.hidden = true; quiz.hidden = true; study.hidden = false
   $('#study-heading').textContent = mode === 'today' ? '단어 학습' : mode === 'review' ? '스마트 복습' : '취약 단어 복습'
@@ -1221,9 +1217,10 @@ function quizOptionLabel(word: Word, mode: QuizMode) {
 
 function goHome() {
   home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true
-  homeMenu.hidden = false; homeSubview.hidden = true; dailyCalendarPanel.hidden = true; quizModes.hidden = true; reviewModes.hidden = true
+  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true
   homeGoal.hidden = false; learningDashboard.hidden = false
   setActiveNav('nav-home')
+  const now = new Date(); calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1)
   updateMenuCounts()
 }
 
@@ -1265,12 +1262,9 @@ $('#quiz-summary-toggle').addEventListener('click', () => {
   $('#quiz-summary-toggle').setAttribute('aria-expanded', String(!panel.hidden))
 })
 document.querySelectorAll<HTMLButtonElement>('[data-reset]').forEach((button) => button.addEventListener('click', () => resetLearningData(button.dataset.reset as 'marks' | 'daily' | 'quiz' | 'all')))
-$('#tile-today').addEventListener('click', () => {
-  const now = new Date(); calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1)
-  renderDailyProgress(); renderDailyCalendar(); showHomeSubview('calendar')
-})
-$('#calendar-prev').addEventListener('click', () => { calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1); renderDailyCalendar() })
-$('#calendar-next').addEventListener('click', () => { calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1); renderDailyCalendar() })
+$('#tile-today').addEventListener('click', () => startStudy('today'))
+$('#calendar-prev').addEventListener('click', () => { calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1); renderMonthlyCalendar() })
+$('#calendar-next').addEventListener('click', () => { calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1); renderMonthlyCalendar() })
 $('#tile-quiz').addEventListener('click', () => showHomeSubview('quiz'))
 $('#tile-review').addEventListener('click', () => showHomeSubview('review'))
 $('#subview-back').addEventListener('click', goHome)
@@ -1327,15 +1321,9 @@ $('#speak').addEventListener('click', () => {
 document.querySelectorAll<HTMLButtonElement>('[data-mark]').forEach((button) => button.addEventListener('click', () => {
   const word = deck[cardIndex]; if (!word) return
   marks[word.id] = { mark: button.dataset.mark as Mark, at: Date.now() }; saveMarks()
-  if (studyMode === 'today' && activeDailySession) {
-    if (!activeDailySession.completedIds.includes(word.id)) activeDailySession.completedIds.push(word.id)
-    dailySessions[localDateKey(activeStudyDate)] = activeDailySession
-    saveDailySessions()
-    if (localDateKey(activeStudyDate) === localDateKey() && activeDailySession.completedIds.length >= 20) claimDailyMission('wordMissionDays', 20)
-  }
+  if (studyMode === 'today') recordLearnedWord(word.id)
   updateMenuCounts()
-  cardIndex += 1; revealed = false; examplesVisible = settings.autoShowExamples; renderCard()
-  renderDailyCalendar()
+  cardIndex += 1; injectDueWords(); revealed = false; examplesVisible = settings.autoShowExamples; renderCard()
   const nextWord = deck[cardIndex]
   if (nextWord && settings.autoPlayWord) speakJapaneseText(nextWord.reading || nextWord.word)
 }))
@@ -1365,10 +1353,10 @@ async function initialize() {
   examplesById = new Map<number, Example[]>()
   for (const example of exampleData.items ?? []) examplesById.set(example.id, [...(examplesById.get(example.id) ?? []), example])
   try {
-    const stored = JSON.parse(localStorage.getItem(MARKS_KEY) ?? '{}') as Record<number, { mark: Mark | 'again'; at: number }>
+    const stored = JSON.parse(localStorage.getItem(MARKS_KEY) ?? '{}') as Record<number, { mark: Mark | 'again' | 'perfect'; at: number }>
     marks = Object.fromEntries(Object.entries(stored).flatMap(([id, record]) => {
-      const mark = record?.mark === 'again' ? 'hard' : record?.mark
-      return mark === 'hard' || mark === 'good' || mark === 'perfect' ? [[Number(id), { mark, at: record.at }]] : []
+      const raw = record?.mark === 'again' ? 'hard' : (record?.mark as string | undefined) === 'perfect' ? 'easy' : record?.mark // 예전 '완벽'은 '쉬움'으로 옮긴다
+      return raw === 'hard' || raw === 'good' || raw === 'easy' ? [[Number(id), { mark: raw as Mark, at: record.at }]] : []
     }))
   } catch { marks = {} }
   try {

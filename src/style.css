@@ -287,3 +287,22 @@ html{touch-action:manipulation}
 :root[data-theme="dark"] .qwc-meaning{color:#8fd0a0}
 :root[data-theme="dark"] .qwc-examples{border-color:#344239;color:#cdd7cf}
 :root[data-theme="dark"] .qwc-ko,:root[data-theme="dark"] .qwc-reading,:root[data-theme="dark"] .qwc-foot{color:#93a095}
+
+/* 홈 타일 높이를 절반 수준으로 */
+.home-tile{min-height:72px;padding:10px 14px}
+.home-tile .tile-icon{width:40px;height:40px;font-size:19px}
+.home-tile:hover:not(:disabled){transform:translateY(-2px)}
+@media(max-width:520px){.home-tile{min-height:66px;padding:9px 12px}}
+/* 이번 달 학습 기록 월력 */
+.month-heading{margin-top:18px}
+.month-total{color:var(--green);font-size:13px;font-weight:700}
+.learning-dashboard .calendar-month-nav{margin:10px 0 8px}
+.learning-dashboard .calendar-day{min-height:40px;cursor:default;background:#f6f8f3}
+.learning-dashboard .calendar-day small{height:12px;font-size:11px}
+.learning-dashboard .calendar-day.is-partial{background:#fbf3e2}
+.learning-dashboard .calendar-day.is-complete{background:#e5f0e3}
+.learning-dashboard .calendar-day.is-today{border-color:#739a78}
+:root[data-theme="dark"] .learning-dashboard .calendar-day{background:#202b24;color:#c0d0c2}
+:root[data-theme="dark"] .learning-dashboard .calendar-day.is-partial{background:#3a3524}
+:root[data-theme="dark"] .learning-dashboard .calendar-day.is-complete{background:#274133}
+:root[data-theme="dark"] .month-total{color:#8fd0a0}
