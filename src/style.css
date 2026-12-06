@@ -327,3 +327,10 @@ html{touch-action:manipulation}
 :root[data-theme="dark"] .mark-button.easy small{color:#a898d6}
 /* 퀴즈 카드의 예문 읽기 버튼 */
 .qwc-read{margin-top:5px}
+
+/* 문형 */
+.tile-pattern .tile-icon{background:#fdebf0;color:#b0486b;font-size:18px;font-weight:700}
+.pattern-sentence{display:block}
+.pattern-hint{display:block;margin-top:10px;color:#7a847a;font-size:13px;font-weight:400;line-height:1.5}
+:root[data-theme="dark"] .tile-pattern .tile-icon{background:#3a2530;color:#f0a7bf}
+:root[data-theme="dark"] .pattern-hint{color:#93a095}
