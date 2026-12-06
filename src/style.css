@@ -267,3 +267,23 @@ html{touch-action:manipulation}
 :root[data-theme="dark"] .quiz-difficulty{background:#46351f;color:#f0c178}
 @media(max-width:520px){.shell{padding-right:14px;padding-left:14px}.topbar{gap:6px}.brand{font-size:14px}.topbar-actions{gap:6px}.header-avatar{width:36px;height:36px}:root .level-trigger{width:145px;grid-template-columns:minmax(54px,1fr) auto;column-gap:5px;padding:4px 5px}#level-trigger-title{font-size:11px!important}#level-trigger-xp{font-size:10px!important}}
 @media(max-width:350px){.header-avatar{display:none}.topbar-actions{gap:0}.brand{font-size:13px}}
+
+.quiz-word-card{margin:16px 0 4px;padding:16px 18px 12px;border:1px solid #e5e9df;border-radius:20px;background:linear-gradient(145deg,#f4f8f1 0%,#fff 100%);box-shadow:0 10px 30px rgba(47,67,46,.07);animation:qwc-appear .2s ease-out}
+.quiz-word-card[hidden]{display:none}
+@keyframes qwc-appear{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.qwc-head{display:flex;align-items:center;justify-content:center;gap:10px}
+.qwc-word{color:#263b2e;font-size:clamp(30px,9vw,42px);font-weight:700;letter-spacing:-.03em;overflow-wrap:anywhere;text-align:center}
+.qwc-speak{width:38px;height:38px;flex:0 0 38px;display:grid;place-items:center;border:1px solid #ccddcc;border-radius:50%;background:#fff;font-size:17px;cursor:pointer}
+.qwc-reading{margin:2px 0 0;color:#7a847a;font-size:15px;text-align:center}
+.qwc-meaning{margin:6px 0 10px;color:var(--green);font-size:clamp(18px,5.4vw,24px);font-weight:600;line-height:1.4;text-align:center}
+.qwc-examples{margin:0;padding:10px 0 0 20px;border-top:1px dashed #d9e2d5;color:#414a41;font-size:14px;line-height:1.55;text-align:left}
+.qwc-examples li+li{margin-top:7px}
+.qwc-ko{margin:1px 0 0;color:#7a847a;font-size:12.5px}
+.qwc-foot{display:flex;justify-content:space-between;gap:10px;margin-top:10px;color:#8a948a;font-size:12px}
+.qwc-foot span:last-child{text-align:right}
+:root[data-theme="dark"] .quiz-word-card{border-color:#344239;background:#1b251f}
+:root[data-theme="dark"] .qwc-speak{border-color:#344239;background:#2a3b2e}
+:root[data-theme="dark"] .qwc-word{color:#e8f1ea}
+:root[data-theme="dark"] .qwc-meaning{color:#8fd0a0}
+:root[data-theme="dark"] .qwc-examples{border-color:#344239;color:#cdd7cf}
+:root[data-theme="dark"] .qwc-ko,:root[data-theme="dark"] .qwc-reading,:root[data-theme="dark"] .qwc-foot{color:#93a095}
