@@ -32,10 +32,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Build JPOP data (data/JPOP.xlsx -> public/jpop.json)
+      - name: Build data (data/*.xlsx -> public/*.json)
         run: |
           pip install openpyxl
           python scripts/build_jpop.py
+          python scripts/build_patterns.py
       - name: Install dependencies
         run: npm ci
       - name: Build site

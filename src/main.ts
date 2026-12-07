@@ -15,18 +15,24 @@ type Word = {
   importance: number | null
 }
 type Data<T> = { version?: string; count?: number; items: T[] }
-type Example = { id: number; word: string; example: string; meaning: string }
+type Example = { id: number; word: string; example: string; meaning: string; spans?: number[][] }
 type Mark = 'hard' | 'good' | 'easy'
 type RecordMark = { mark: Mark; at: number }
 type ScopeKey = 'sources' | 'categories' | 'partsOfSpeech'
-type ScopeSelection = Record<ScopeKey, string[]> & { sourceCategories: Record<string, string[]> }
-type QuizMode = 'meaning' | 'word' | 'listening' | 'kanjiReading' | 'kanjiWriting' | 'context'
-type StudyMode = 'today' | 'review' | 'weak'
+type ScopeSelection = Record<ScopeKey, string[]> & { sourceCategories: Record<string, string[]>; patternCategories: string[] }
+type QuizMode = 'meaning' | 'word' | 'listening' | 'kanjiReading' | 'kanjiWriting' | 'context' | 'pattern1' | 'pattern2'
+type StudyMode = 'today' | 'pattern' | 'review' | 'weak' | 'star'
 type Question = { answer: Word; options: Word[]; example?: Example }
 type DailySession = { wordIds: number[]; completedIds: number[] }
-type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; darkMode: boolean; quizCounts: Record<QuizMode, number> }
+type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; darkMode: boolean; jpopFontSize: number; quizCounts: Record<QuizMode, number> }
 type QuizHistoryEntry = { id: string; mode: QuizMode; completedAt: string; score: number; total: number }
-type GameState = { totalXp: number; attendanceDays: string[]; wordMissionDays: string[]; quizMissionDays: string[]; quizAnswersByDay: Record<string, number> }
+type GameState = { totalXp: number; attendanceDays: string[]; wordMissionDays: string[]; quizMissionDays: string[]; patternMissionDays: string[]; quizAnswersByDay: Record<string, number> }
+type PatternData = { version?: number; patterns: Array<{ pattern: string; meaning: string; example: string; exampleKo: string; category: string; spans: number[][] | null }> }
+type RadioState = 'idle' | 'loading' | 'playing' | 'buffering' | 'paused' | 'error'
+type RadioStats = { byDay: Record<string, number>; totalSeconds: number; xpBlocks: number }
+type HlsErrorData = { fatal?: boolean; type?: string; details?: string }
+type HlsInstance = { loadSource(url: string): void; attachMedia(media: HTMLMediaElement): void; on(event: string, handler: (event: string, data: HlsErrorData) => void): void; startLoad(): void; recoverMediaError(): void; destroy(): void }
+type HlsConstructor = { new (config?: Record<string, unknown>): HlsInstance; isSupported(): boolean; Events: { ERROR: string }; ErrorTypes: { NETWORK_ERROR: string; MEDIA_ERROR: string } }
 type JpopSong = { id: string; artist: string; title: string; lyrics: string[] }
 type JpopData = { version?: number; songs: JpopSong[] }
 
@@ -37,18 +43,36 @@ const SETTINGS_KEY = 'iinwha-jlpt.settings.v1'
 const DAILY_SESSIONS_KEY = 'iinwha-jlpt.daily-sessions.v1'
 const QUIZ_HISTORY_KEY = 'iinwha-jlpt.quiz-history.v1'
 const GAME_STATE_KEY = 'iinwha-jlpt.game-state.v1'
+const STARS_KEY = 'iinwha-jlpt.stars.v1'
+const STAR_SCOPE_KEY = 'iinwha-jlpt.star-scope.v1'
+const RADIO_STATS_KEY = 'iinwha-jlpt.radio-stats.v1'
+const RADIO_URL = 'https://masterpl.hls.nhkworld.jp/hls/r1/live/master.m3u8' // NHK WORLD RADIO JAPAN 일본어 라이브(HLS)
+const HLS_JS_URL = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js' // HLS를 직접 재생하지 못하는 브라우저(Chrome 데스크톱 등)에서만 불러온다
+const RADIO_XP_SECONDS = 600 // 청취 10분마다
+const RADIO_XP = 5 // 경험치 +5
+const APP_VERSION = __APP_VERSION__ // 빌드한 커밋 번호('dev'는 로컬 개발)
+const APP_BUILT_AT = __APP_BUILT_AT__
+const UPDATE_CHECK_MS = 10 * 60_000 // 새 버전 확인 주기
 const delays: Record<Mark, number> = { hard: 10 * 60_000, good: 24 * 60 * 60_000, easy: 7 * 24 * 60 * 60_000 }
-const WORD_GOAL = 50 // 하루 단어 학습 목표 개수
+const WORD_GOAL = 30 // 하루 단어 학습 목표 개수
 const QUIZ_GOAL = 50 // 하루 퀴즈 목표 문제 수
 const GOAL_XP = 50 // 목표 달성 보상 XP
+const PATTERN_GOAL = 10 // 하루 문형 학습 목표 개수
+const PATTERN_XP = 20 // 문형 학습 목표 달성 보상 XP
+const PATTERN_ID_BASE = 1_000_000 // 문형은 단어와 같은 형태(Word)로 다루되, id가 이 값 이상이면 문형이다
 const QUIZ_COUNTS = [10, 15, 20, 25, 30]
+const STAR_LEVELS = [1, 2, 3] // 필수 암기 별점 단계
+const JPOP_FONT_MIN = 12
+const JPOP_FONT_MAX = 36
+const JPOP_FONT_DEFAULT = 18 // 예전 고정값은 14px였다
+const VERB_POS = ['동사', '복합동사']
 const SOURCE_ORDER = ['한끝 기출', '한끝 예상', '알짜 보카']
 const CATEGORY_ORDER: Record<string, string[]> = {
   '한끝 기출': ['한자읽기', '표기공략', '단어형성', '문맥구성', '유의표현', '용법'],
   '한끝 예상': ['명사', '동사', 'い형용사', 'な형용사', '접두어', '접미어', '복합동사', '부사', '외래어', '유의어'],
 }
-const QUIZ_MODES: QuizMode[] = ['meaning', 'word', 'listening', 'kanjiReading', 'kanjiWriting', 'context']
-const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false, darkMode: false, quizCounts: { meaning: 20, word: 20, listening: 20, kanjiReading: 20, kanjiWriting: 20, context: 20 } }
+const QUIZ_MODES: QuizMode[] = ['meaning', 'word', 'listening', 'kanjiReading', 'kanjiWriting', 'context', 'pattern1', 'pattern2']
+const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false, darkMode: false, jpopFontSize: JPOP_FONT_DEFAULT, quizCounts: { meaning: 20, word: 20, listening: 20, kanjiReading: 20, kanjiWriting: 20, context: 20, pattern1: 20, pattern2: 20 } }
 const root = document.querySelector<HTMLDivElement>('#app')!
 const openingNames = ['倉木麻衣', '天野愛', 'ベルダンディー']
 const openingName = openingNames[Math.floor(Math.random() * openingNames.length)]
@@ -63,15 +87,17 @@ root.innerHTML = `
   </section>
   <main class="shell">
     <header class="topbar"><a class="brand" href="./"><span class="brand-mark">日</span> 이인화의 JLPT</a><div class="topbar-actions"><button id="level-trigger" class="level-trigger" type="button" aria-label="레벨과 경험치 확인" aria-haspopup="dialog"><span id="level-trigger-title">Lv. 1 초보</span><span class="mini-xp-track"><i id="level-trigger-fill"></i></span><small id="level-trigger-xp">0 / 50 XP</small></button><img class="header-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /></div></header>
-    <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /><h2 id="level-dialog-title">레벨 1 · 초보</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 50개 학습하기 <b>+50 XP</b></p><p>퀴즈 50문제 풀기 <b>+50 XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p><p>S 등급 보너스 <b>퀴즈 XP +100%</b></p><p>A 등급 보너스 <b>퀴즈 XP +50%</b></p><p>문맥구성 고난이도 <b>XP ±2배</b></p></section></dialog>
+    <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /><h2 id="level-dialog-title">레벨 1 · 초보</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 ${WORD_GOAL}개 학습하기 <b>+${GOAL_XP} XP</b></p><p>퀴즈 ${QUIZ_GOAL}문제 풀기 <b>+${GOAL_XP} XP</b></p><p>문형 ${PATTERN_GOAL}개 학습하기 <b>+${PATTERN_XP} XP</b></p><p>라디오 10분 청취 <b>+${RADIO_XP} XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p><p>S 등급 보너스 <b>퀴즈 XP +100%</b></p><p>A 등급 보너스 <b>퀴즈 XP +50%</b></p><p>문맥구성 고난이도 <b>XP ±2배</b></p></section></dialog>
     <section id="home" class="home-view">
-      <section id="daily-goal" class="daily-goal" aria-label="오늘의 학습 목표"><div class="goal-heading"><h2>오늘의 학습 목표</h2><span id="goal-count">0 / 50개</span></div><div id="goal-track" class="goal-track" role="progressbar" aria-label="오늘 학습한 단어" aria-valuemin="0" aria-valuemax="50" aria-valuenow="0"><span id="goal-fill"></span></div><p id="goal-caption">오늘의 단어를 학습해 목표를 채워 보세요.</p><div id="daily-missions" class="daily-missions" aria-label="오늘의 미션"></div></section>
+      <section id="daily-goal" class="daily-goal" aria-label="오늘의 학습 목표"><div class="goal-heading"><h2>오늘의 학습 목표</h2><span id="goal-count">0 / ${WORD_GOAL}개</span></div><div id="goal-track" class="goal-track" role="progressbar" aria-label="오늘 학습한 단어" aria-valuemin="0" aria-valuemax="${WORD_GOAL}" aria-valuenow="0"><span id="goal-fill"></span></div><p id="goal-caption">오늘의 단어를 학습해 목표를 채워 보세요.</p><div id="daily-missions" class="daily-missions" aria-label="오늘의 미션"></div></section>
       <div id="home-menu">
         <div class="home-tiles" aria-label="학습 메뉴">
           <button id="tile-today" class="home-tile tile-today" type="button"><span class="tile-icon">📖</span><span class="tile-title">단어 학습</span><small id="today-tile-copy">학습 범위의 단어</small></button>
+          <button id="tile-pattern" class="home-tile tile-pattern" type="button"><span class="tile-icon">文</span><span class="tile-title">문형 학습</span><small id="pattern-tile-copy">학습 범위의 문형</small></button>
           <button id="tile-quiz" class="home-tile tile-quiz" type="button"><span class="tile-icon">✦</span><span class="tile-title">퀴즈 도전</span><small>100점에 도전</small></button>
           <button id="tile-review" class="home-tile tile-review" type="button"><span class="tile-icon">↻</span><span class="tile-title">복습 세션</span><small id="review-tile-copy">복습할 단어 불러오는 중</small></button>
           <button id="tile-jpop" class="home-tile tile-jpop" type="button"><span class="tile-icon">♫</span><span class="tile-title">JPOP</span><small>가사 읽기</small></button>
+          <button id="tile-listening" class="home-tile tile-listening" type="button"><span class="tile-icon">🎧</span><span class="tile-title">청해 연습</span><small id="listening-tile-copy">라디오 · 스크립트</small></button>
         </div>
       </div>
       <section id="learning-dashboard" class="learning-dashboard"><div class="dashboard-heading"><h2>이번 주 학습 기록</h2><button id="learned-summary-toggle" type="button" aria-expanded="false">학습한 단어 <strong id="learned-total">0개</strong>⌄</button></div><div id="weekly-chart" class="weekly-chart" aria-label="이번 주 요일별 학습 단어 수"></div><section id="daily-history" class="history-panel" hidden><div id="daily-history-list" class="history-list"></div></section><div class="dashboard-heading month-heading"><h2>이번 달 학습 기록</h2><span id="month-total" class="month-total"></span></div><div class="calendar-month-nav"><button id="calendar-prev" type="button" aria-label="이전 달">‹</button><h3 id="calendar-title"></h3><button id="calendar-next" type="button" aria-label="다음 달">›</button></div><div class="calendar-weekdays" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div id="daily-calendar-grid" class="daily-calendar-grid" aria-label="날짜별 학습한 단어 수"></div><div class="dashboard-heading recent-heading"><h2>최근 퀴즈</h2><button id="quiz-summary-toggle" type="button" aria-expanded="false">전체 기록⌄</button></div><div id="dashboard-recent-quizzes" class="dashboard-recent-quizzes"></div><section id="quiz-history" class="history-panel" hidden><div id="recent-quiz-history" class="history-list"></div></section></section>
@@ -86,6 +112,8 @@ root.innerHTML = `
             <button id="quiz-kanji-reading" class="menu-option" type="button"><span>漢→あ</span><strong>한자 읽기</strong><small id="quiz-kanjiReading-count">20문제 · 한자를 읽는 방법 찾기</small></button>
             <button id="quiz-kanji-writing" class="menu-option" type="button"><span>あ→漢</span><strong>표기 공략</strong><small id="quiz-kanjiWriting-count">20문제 · 요미가나에 맞는 한자 찾기</small></button>
             <button id="quiz-context" class="menu-option" type="button"><span>▢</span><strong>문맥구성</strong><small id="quiz-context-count">20문제 · 예문에 알맞은 단어 넣기</small></button>
+            <button id="quiz-pattern1" class="menu-option" type="button"><span>文→가</span><strong>문형 퀴즈 1</strong><small id="quiz-pattern1-count">20문제 · 문형의 뜻 찾기</small></button>
+            <button id="quiz-pattern2" class="menu-option" type="button"><span>▢</span><strong>문형 퀴즈 2</strong><small id="quiz-pattern2-count">20문제 · 예문 빈칸에 알맞은 문형</small></button>
           </div>
         </section>
         <section id="review-modes" class="menu-panel" hidden>
@@ -93,9 +121,33 @@ root.innerHTML = `
           <div class="menu-options">
             <button id="review-due" class="menu-option" type="button"><span>↻</span><strong>스마트 복습</strong><small id="due-review-copy">복습 예정 단어</small></button>
             <button id="review-weak" class="menu-option" type="button"><span>◎</span><strong>취약 단어</strong><small id="weak-review-copy">어려움으로 표시한 단어</small></button>
+            <button id="review-star" class="menu-option" type="button"><span>★</span><strong>필수 암기</strong><small id="star-review-copy">별점을 준 단어·문형</small></button>
+          </div>
+        </section>
+        <section id="listening-modes" class="menu-panel" hidden>
+          <h2>청해 연습</h2><p class="subtitle">일본어를 귀로 익혀요.</p>
+          <div class="menu-options">
+            <button id="listening-radio" class="menu-option" type="button"><span>📻</span><strong>실시간 라디오</strong><small id="radio-tile-copy">NHK WORLD RADIO JAPAN 라이브</small></button>
+            <button id="listening-script" class="menu-option" type="button" disabled><span>📝</span><strong>스크립트 학습</strong><small>준비 중이에요</small></button>
           </div>
         </section>
       </div>
+    </section>
+    <section id="radio-view" class="radio-view page-view" hidden>
+      <button id="radio-back" class="back-button" type="button">← 청해 연습</button>
+      <div class="intro"><h1>실시간 라디오</h1><p class="subtitle">NHK WORLD RADIO JAPAN 일본어 방송을 들으며 귀를 열어요.</p></div>
+      <section class="radio-player" aria-label="라디오 플레이어">
+        <div class="radio-status-row"><span id="radio-dot" class="radio-dot" aria-hidden="true"></span><strong id="radio-status" aria-live="polite">정지됨</strong></div>
+        <button id="radio-toggle" class="radio-toggle" type="button">▶ 재생</button>
+        <p id="radio-error" class="radio-error" role="alert" hidden></p>
+        <div class="radio-next"><div id="radio-progress" class="radio-progress" role="progressbar" aria-label="다음 경험치까지 청취 시간" aria-valuemin="0" aria-valuemax="${RADIO_XP_SECONDS}" aria-valuenow="0"><span id="radio-progress-fill"></span></div><small id="radio-progress-text"></small></div>
+        <p id="radio-xp-note" class="radio-xp-note" aria-live="polite"></p>
+      </section>
+      <section class="radio-stats" aria-label="청취 시간 통계"><h2>청취 시간</h2>
+        <div class="radio-stat-grid"><div><small>오늘</small><strong id="radio-stat-today">0초</strong></div><div><small>이번 주</small><strong id="radio-stat-week">0초</strong></div><div><small>누적</small><strong id="radio-stat-total">0초</strong></div></div>
+        <p class="radio-note">실제로 소리가 재생된 시간만 집계해요. 일시정지·버퍼링·오류로 멈춘 시간은 빠지고, 10분이 안 된 시간은 다음 청취에 이어서 쌓여요. 일시정지 후 다시 재생하면 현재 방송에 바로 연결돼요.</p>
+        <p class="radio-note">방송 제공: NHK WORLD-JAPAN</p>
+      </section>
     </section>
     <section id="jpop-view" class="jpop-view page-view" hidden>
       <button id="jpop-home" class="back-button" type="button">← 메인 메뉴</button>
@@ -124,6 +176,7 @@ root.innerHTML = `
       <div class="scope-groups">
         <div id="scope-source-categories" class="scope-groups"></div>
         <section class="scope-group"><div class="scope-heading"><h2>품사</h2><div><button data-scope-action="partsOfSpeech" data-action="all" type="button">전체</button><button data-scope-action="partsOfSpeech" data-action="none" type="button">해제</button></div></div><div id="scope-partsOfSpeech" class="scope-options"></div></section>
+        <section class="scope-group"><div class="scope-heading"><h2>필수 암기</h2><div><button data-star-scope-action="all" type="button">전체</button><button data-star-scope-action="none" type="button">해제</button></div></div><p class="scope-note">복습 세션의 ‘필수 암기’에서 외울 별점을 골라요. 출처·분류·품사와 상관없이 별점을 준 단어와 문형이 모두 나와요.</p><div id="scope-starLevels" class="scope-options"></div></section>
       </div>
     </section>
     <section id="settings-view" class="page-view" hidden>
@@ -133,6 +186,10 @@ root.innerHTML = `
         <label class="setting-row"><span><strong>단어 자동 재생</strong><small>학습 시작과 다음 단어에서 일본어 발음을 재생해요.</small></span><input id="setting-auto-play" type="checkbox" role="switch"></label>
         <label class="setting-row"><span><strong>예시 자동 보기</strong><small>각 단어 카드에서 예문을 자동으로 펼쳐요.</small></span><input id="setting-auto-examples" type="checkbox" role="switch"></label>
       </section>
+      <section class="settings-group"><h2>JPOP 가사</h2>
+        <label class="setting-row"><span><strong>가사 글꼴 크기</strong><small id="jpop-font-size-value"></small></span><input id="setting-jpop-font-size" class="range-input" type="range" min="${JPOP_FONT_MIN}" max="${JPOP_FONT_MAX}" step="1" aria-label="JPOP 가사 글꼴 크기"></label>
+        <p id="jpop-font-preview" class="jpop-font-preview" lang="ja">今日も一日がんばろう<br>明日はきっといい天気</p>
+      </section>
       <section class="settings-group"><h2>퀴즈 문제 수</h2>
         <label class="setting-row"><span><strong>뜻 고르기</strong></span><select data-quiz-count="meaning" aria-label="뜻 고르기 문제 수"></select></label>
         <label class="setting-row"><span><strong>단어 고르기</strong></span><select data-quiz-count="word" aria-label="단어 고르기 문제 수"></select></label>
@@ -140,6 +197,8 @@ root.innerHTML = `
         <label class="setting-row"><span><strong>한자 읽기</strong></span><select data-quiz-count="kanjiReading" aria-label="한자 읽기 문제 수"></select></label>
         <label class="setting-row"><span><strong>표기 공략</strong></span><select data-quiz-count="kanjiWriting" aria-label="표기 공략 문제 수"></select></label>
         <label class="setting-row"><span><strong>문맥구성</strong></span><select data-quiz-count="context" aria-label="문맥구성 문제 수"></select></label>
+        <label class="setting-row"><span><strong>문형 퀴즈 1</strong></span><select data-quiz-count="pattern1" aria-label="문형 퀴즈 1 문제 수"></select></label>
+        <label class="setting-row"><span><strong>문형 퀴즈 2</strong></span><select data-quiz-count="pattern2" aria-label="문형 퀴즈 2 문제 수"></select></label>
       </section>
       <section class="settings-group reset-group"><h2>학습 데이터 초기화</h2><p class="subtitle">초기화한 기록은 복구할 수 없어요.</p><button class="reset-button" data-reset="marks" type="button">단어 학습 데이터 초기화</button><button class="reset-button" data-reset="daily" type="button">오늘의 단어 학습 초기화</button><button class="reset-button" data-reset="quiz" type="button">퀴즈 이력 초기화</button><button class="reset-button reset-all" data-reset="all" type="button">전체 데이터 초기화</button></section>
     </section>
@@ -147,13 +206,15 @@ root.innerHTML = `
       <button id="back-home" class="back-button" type="button">← 메인 메뉴</button>
       <div class="intro study-intro"><h1 id="study-heading">단어를 하나씩 익혀봐요</h1></div>
       <div class="progress-row"><span id="counter" class="counter"></span><span id="group-label" class="group-label"></span></div>
-      <div id="card-shell" class="card-shell"><button id="flashcard" class="flashcard" type="button" aria-expanded="false"><span class="flashcard-inner"><span class="face front"><span class="card-top"><span class="card-dot"></span><span>눌러서 발음과 뜻 보기</span><span id="importance" class="importance" hidden></span></span><span class="word-block"><span id="word" class="word"></span><span id="reading" class="reading" hidden></span></span><span class="card-meta"><span id="part-of-speech"></span><span id="word-origin"></span></span></span><span class="face back" aria-hidden="true"><span id="back-word" class="back-word"></span><span id="back-reading" class="back-reading"></span><span id="meaning" class="meaning"></span><span id="back-pos" class="back-pos"></span><span class="back-hint">눌러서 단어 보기</span></span></span></button><section id="examples-panel" class="examples-panel" hidden><div class="examples-heading"><span>예문</span><span id="examples-count"></span></div><ol id="examples-list" class="examples-list"></ol></section></div>
+      <div id="card-shell" class="card-shell"><button id="flashcard" class="flashcard" type="button" aria-expanded="false"><span class="flashcard-inner"><span class="face front"><span class="card-top"><span class="card-dot"></span><span>눌러서 발음과 뜻 보기</span><span id="importance" class="importance" hidden></span></span><span class="word-block"><span id="word" class="word"></span><span id="reading" class="reading" hidden></span></span><span class="card-meta"><span id="part-of-speech"></span><span id="word-origin"></span></span></span><span class="face back" aria-hidden="true"><span id="back-word" class="back-word"></span><span id="back-reading" class="back-reading"></span><span id="meaning" class="meaning"></span><span id="back-pos" class="back-pos"></span><span class="back-hint">눌러서 단어 보기</span></span></span></button><div id="card-stars" class="card-stars"></div><section id="examples-panel" class="examples-panel" hidden><div class="examples-heading"><span>예문</span><span id="examples-count"></span></div><ol id="examples-list" class="examples-list"></ol></section></div>
       <div class="study-tools"><button id="speak" class="tool-button" type="button">◖))) 발음 듣기</button><button id="toggle-examples" class="tool-button" type="button" aria-expanded="false">☰ 예문과 해석</button></div>
       <div class="mark-controls" aria-label="학습 결과 표시"><button class="mark-button hard" data-mark="hard" type="button"><b>⚡</b>어려움<small>10분 후</small></button><button class="mark-button good" data-mark="good" type="button"><b>✓</b>좋음<small>1일 후</small></button><button class="mark-button easy" data-mark="easy" type="button"><b>✦</b>쉬움<small>7일 후</small></button></div>
       <section id="empty-state" class="empty-state" hidden><span>✦</span><h2 id="empty-title">이번 세션을 마쳤어요</h2><p id="empty-message">다음에 다시 만나요.</p><button id="empty-home" class="primary-button" type="button">메인 메뉴</button></section>
     </section>
     <section id="quiz" class="quiz-view" hidden><button id="quiz-home" class="back-button" type="button">← 메인 메뉴</button><div id="quiz-play"><div class="quiz-title-row"><h1 id="quiz-title"></h1><span id="quiz-difficulty" class="quiz-difficulty" hidden>고난이도</span></div><div class="quiz-progress"><span id="quiz-counter"></span><span id="quiz-total"></span></div><div id="quiz-progress" class="quiz-answer-markers" aria-label="문제별 정답 여부"></div><p id="quiz-instruction" class="subtitle"></p><div class="question-card"><p id="question" class="quiz-question"></p><button id="listen-again" class="listen-button" type="button" hidden>🔊 다시 듣기</button></div><div id="options" class="quiz-options"></div><p id="feedback" class="quiz-feedback" aria-live="polite">보기를 선택하고 정답 확인을 눌러요.</p><button id="quiz-next" class="primary-button" type="button" disabled>정답 확인</button><div id="quiz-word-card" class="quiz-word-card" aria-label="방금 푼 단어 카드" hidden></div></div><div id="quiz-result" hidden><h1>퀴즈 결과</h1><p id="quiz-score" class="quiz-score"></p><p id="quiz-grade" class="quiz-grade"></p><p id="quiz-xp" class="quiz-xp"></p><p id="quiz-xp-detail" class="quiz-xp-detail"></p><p id="quiz-message" class="subtitle"></p><div id="quiz-review" class="quiz-review"></div><button id="quiz-retry" class="primary-button" type="button">같은 퀴즈 다시 풀기</button><button id="quiz-result-home" class="secondary-button" type="button">메인 메뉴</button></div></section>
     <footer id="jlpt-dday" class="footer"></footer>
+    <p id="app-version" class="app-version"></p>
+    <div id="update-banner" class="update-banner" role="status" hidden><span id="update-banner-text"></span><button id="update-banner-reload" type="button">새로고침</button></div>
     <nav class="bottom-nav" aria-label="주요 메뉴"><button id="nav-home" class="nav-item is-active" type="button" aria-current="page"><span aria-hidden="true">⌂</span>홈</button><button id="nav-scope" class="nav-item" type="button"><span aria-hidden="true">☷</span>학습 범위</button><button id="nav-settings" class="nav-item" type="button"><span aria-hidden="true">⚙</span>설정</button></nav>
     <p id="status" class="sr-only" aria-live="polite"></p>
   </main>`
@@ -179,6 +240,8 @@ const quizPlay = $('#quiz-play')
 const quizResult = $('#quiz-result')
 const storyView = $('#story-view')
 const jpopView = $('#jpop-view')
+const radioView = $('#radio-view')
+const listeningModes = $('#listening-modes')
 const jpopLyricsPanel = $('#jpop-lyrics-panel')
 const storyCreatePanel = $('#story-create-panel')
 const storyListPanel = $('#story-list-panel')
@@ -192,6 +255,7 @@ const storyContent = $('#story-content')
 const storyWordDetail = $('#story-word-detail') as HTMLDialogElement
 
 let words: Word[] = []
+let patterns: Word[] = []
 let examplesById = new Map<number, Example[]>()
 let deck: Word[] = []
 let studyMode: StudyMode = 'today'
@@ -199,7 +263,9 @@ let cardIndex = 0
 let revealed = false
 let examplesVisible = false
 let marks: Record<number, RecordMark> = {}
-let scopeSelection: ScopeSelection = { sources: [], categories: [], partsOfSpeech: [], sourceCategories: {} }
+let stars: Record<number, number> = {} // 필수 암기 별점(1~3). 단어·문형 id별
+let starScope: number[] = [...STAR_LEVELS] // 필수 암기에서 외울 별점 단계
+let scopeSelection: ScopeSelection = { sources: [], categories: [], partsOfSpeech: [], sourceCategories: {}, patternCategories: [] }
 let settings: AppSettings = { ...DEFAULT_SETTINGS }
 let dailySessions: Record<string, DailySession> = {}
 let calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
@@ -214,7 +280,7 @@ let quizXpChange = 0
 let quizBaseXp = 0
 let quizGradeBonus = 0
 let quizHistory: QuizHistoryEntry[] = []
-let gameState: GameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], quizAnswersByDay: {} }
+let gameState: GameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], patternMissionDays: [], quizAnswersByDay: {} }
 let savedStories: StoredStory[] = loadStories()
 let selectedStoryWordIds = new Set<number>()
 let currentStory: StoredStory | null = null
@@ -227,6 +293,18 @@ let jpopSongs: JpopSong[] = []
 function saveMarks() { try { localStorage.setItem(MARKS_KEY, JSON.stringify(marks)) } catch { $('#status').textContent = '학습 기록을 저장하지 못했습니다.' } }
 function saveScope() { try { localStorage.setItem(SCOPE_KEY, JSON.stringify(scopeSelection)) } catch { $('#status').textContent = '학습 범위를 저장하지 못했습니다.' } }
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)) } catch { $('#status').textContent = '설정을 저장하지 못했습니다.' } }
+
+function clampJpopFontSize(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(JPOP_FONT_MAX, Math.max(JPOP_FONT_MIN, Math.round(value))) : JPOP_FONT_DEFAULT
+}
+
+/** JPOP 가사 글꼴 크기를 화면(CSS 변수)과 설정 슬라이더에 반영한다. */
+function applyJpopFontSize() {
+  document.documentElement.style.setProperty('--jpop-font-size', `${settings.jpopFontSize}px`)
+  const slider = $('#setting-jpop-font-size') as HTMLInputElement
+  slider.value = String(settings.jpopFontSize)
+  $('#jpop-font-size-value').textContent = `${settings.jpopFontSize}px${settings.jpopFontSize === JPOP_FONT_DEFAULT ? ' (기본)' : ''}`
+}
 
 function applyTheme() {
   const theme = settings.darkMode ? 'dark' : 'light'
@@ -251,10 +329,73 @@ function isWeak(word: Word) {
   return marks[word.id]?.mark === 'hard'
 }
 
+function saveStars() { try { localStorage.setItem(STARS_KEY, JSON.stringify(stars)) } catch { $('#status').textContent = '별점을 저장하지 못했습니다.' } }
+function saveStarScope() { try { localStorage.setItem(STAR_SCOPE_KEY, JSON.stringify(starScope)) } catch { $('#status').textContent = '필수 암기 설정을 저장하지 못했습니다.' } }
+
+/** 필수 암기 대상: 선택한 별점이 있는 단어와 문형(학습 범위의 출처·분류와 무관). */
+function starredItems() {
+  return [...words, ...patterns].filter((item) => starScope.includes(stars[item.id] ?? 0))
+}
+
+/** 별을 누르면 그 개수로 정하고, 지금 개수와 같은 별을 다시 누르면 별점을 지운다. */
+function setStars(word: Word, value: number) {
+  if (stars[word.id] === value) delete stars[word.id]
+  else stars[word.id] = value
+  saveStars(); updateStarCounts()
+}
+
+/** 플래시카드 아래에 별점(★ 1~3) 버튼을 그린다. 학습 카드·퀴즈 단어 카드·필수 암기 모두 같은 별점을 쓴다. */
+function renderStarRating(container: HTMLElement, word: Word) {
+  const current = stars[word.id] ?? 0
+  container.setAttribute('role', 'group')
+  container.setAttribute('aria-label', `${word.word} 필수 암기 별점`)
+  container.title = '필수 암기 별점 · 같은 별을 다시 누르면 해제'
+  container.replaceChildren(...STAR_LEVELS.map((level) => {
+    const button = document.createElement('button'); button.type = 'button'
+    button.className = `star-button${level <= current ? ' is-on' : ''}`
+    button.textContent = level <= current ? '★' : '☆'
+    button.setAttribute('aria-label', `별 ${level}개${level === current ? ' (누르면 해제)' : ''}`)
+    button.setAttribute('aria-pressed', String(level === current))
+    button.addEventListener('click', () => { setStars(word, level); renderStarRating(container, word) })
+    return button
+  }))
+}
+
+function updateStarCounts() {
+  const levels = [...starScope].sort((a, b) => a - b).map((level) => '★'.repeat(level)).join(' · ')
+  $('#star-review-copy').textContent = starScope.length ? `${levels} · ${starredItems().length}개` : '학습 범위에서 외울 별을 선택해 주세요'
+}
+
+function renderStarScopeOptions() {
+  const container = $<HTMLDivElement>('#scope-starLevels')
+  const all = [...words, ...patterns]
+  container.replaceChildren(...STAR_LEVELS.map((level) => {
+    const label = document.createElement('label'); label.className = 'scope-option'
+    const input = document.createElement('input'); input.type = 'checkbox'; input.value = String(level); input.checked = starScope.includes(level)
+    input.addEventListener('change', () => { starScope = [...container.querySelectorAll<HTMLInputElement>('input:checked')].map((item) => Number(item.value)); saveStarScope(); updateMenuCounts() })
+    label.append(input, document.createTextNode(`${'★'.repeat(level)} (${all.filter((item) => stars[item.id] === level).length}개)`)); return label
+  }))
+}
+
 function getScopedWords() {
   return words.filter((word) => scopeSelection.sources.includes(word.source)
     && (word.source === '알짜 보카' || (scopeSelection.sourceCategories[word.source] ?? scopeSelection.categories).includes(word.category))
     && scopeSelection.partsOfSpeech.includes(word.partOfSpeech))
+}
+
+function isPattern(word: Word) { return word.id >= PATTERN_ID_BASE }
+
+function patternCategoryList() {
+  return [...new Set(patterns.map((pattern) => pattern.category))]
+}
+
+function getScopedPatterns() {
+  return patterns.filter((pattern) => scopeSelection.patternCategories.includes(pattern.category))
+}
+
+/** 읽어 줄 글자. 문형은 ～ 와 괄호 속 읽기를 뺀다. */
+function wordSpeech(word: Word) {
+  return isPattern(word) ? hideReadingAnnotations(word.word).replace(/[～~]/g, '').replace(/\s*\/\s*.*$/, '') : word.reading || word.word
 }
 
 function getScopeValues(key: ScopeKey) {
@@ -262,6 +403,7 @@ function getScopeValues(key: ScopeKey) {
 }
 
 function loadUserSettings() {
+  const storedScopeText = localStorage.getItem(SCOPE_KEY) // 아래에서 범위를 다시 저장하기 전의 값(문형 분류 복원용)
   try {
     const savedScope = JSON.parse(localStorage.getItem(SCOPE_KEY) ?? 'null') as Partial<ScopeSelection> | null
     const migratedDefaults = localStorage.getItem(SCOPE_DEFAULT_MIGRATION_KEY) === 'true'
@@ -284,7 +426,7 @@ function loadUserSettings() {
       saveScope()
     }
   } catch {
-    scopeSelection = { sources: [], categories: [], partsOfSpeech: [], sourceCategories: {} }
+    scopeSelection = { sources: [], categories: [], partsOfSpeech: [], sourceCategories: {}, patternCategories: [] }
     for (const key of ['sources', 'categories', 'partsOfSpeech'] as ScopeKey[]) {
       const values = getScopeValues(key)
       scopeSelection[key] = key === 'sources' ? values.filter((value) => value !== '알짜 보카') : values
@@ -292,11 +434,17 @@ function loadUserSettings() {
     scopeSelection.sourceCategories = Object.fromEntries(getScopeValues('sources').filter((source) => source !== '알짜 보카').map((source) => [source, [...new Set(words.filter((word) => word.source === source).map((word) => word.category))]]))
   }
   try {
+    const savedPatternScope = (JSON.parse(storedScopeText ?? 'null') as Partial<ScopeSelection> | null)?.patternCategories
+    const categories = patternCategoryList()
+    scopeSelection.patternCategories = Array.isArray(savedPatternScope) ? savedPatternScope.filter((category) => categories.includes(category)) : categories
+  } catch { scopeSelection.patternCategories = patternCategoryList() }
+  try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<AppSettings>
     settings = {
       autoPlayWord: typeof saved.autoPlayWord === 'boolean' ? saved.autoPlayWord : DEFAULT_SETTINGS.autoPlayWord,
       autoShowExamples: typeof saved.autoShowExamples === 'boolean' ? saved.autoShowExamples : DEFAULT_SETTINGS.autoShowExamples,
       darkMode: typeof saved.darkMode === 'boolean' ? saved.darkMode : DEFAULT_SETTINGS.darkMode,
+      jpopFontSize: clampJpopFontSize(saved.jpopFontSize),
       quizCounts: Object.fromEntries(QUIZ_MODES.map((mode) => {
         const count = saved.quizCounts?.[mode]
         return [mode, QUIZ_COUNTS.includes(count ?? -1) ? count! : DEFAULT_SETTINGS.quizCounts[mode]]
@@ -309,6 +457,7 @@ function loadUserSettings() {
   autoExamplesControl.checked = settings.autoShowExamples
   ;($('#setting-dark-mode') as HTMLInputElement).checked = settings.darkMode
   applyTheme()
+  applyJpopFontSize()
   renderSettings()
   updateQuizModeCounts()
   renderScopeOptions()
@@ -331,6 +480,8 @@ function updateQuizModeCounts() {
   $('#quiz-kanjiReading-count').textContent = `${settings.quizCounts.kanjiReading}문제 · 한자가 포함된 단어의 읽기`
   $('#quiz-kanjiWriting-count').textContent = `${settings.quizCounts.kanjiWriting}문제 · 요미가나에 맞는 표기`
   $('#quiz-context-count').textContent = `${settings.quizCounts.context}문제 · 예문에 알맞은 단어`
+  $('#quiz-pattern1-count').textContent = `${settings.quizCounts.pattern1}문제 · 문형의 뜻 찾기`
+  $('#quiz-pattern2-count').textContent = `${settings.quizCounts.pattern2}문제 · 예문 빈칸에 알맞은 문형`
 }
 
 function scopeValue(word: Word, key: ScopeKey) {
@@ -405,7 +556,26 @@ function renderScopeOptions() {
   vocabToggle.append(vocabInput, document.createTextNode('이 출처 포함'))
   vocabHeading.append(vocabTitle, vocabActions)
   vocabGroup.append(vocabHeading, vocabToggle)
-  container.replaceChildren(...groups, vocabGroup)
+  const patternCategories = patternCategoryList()
+  const patternGroup = document.createElement('section'); patternGroup.className = 'scope-group'
+  const patternHeading = document.createElement('div'); patternHeading.className = 'scope-heading'
+  const patternTitle = document.createElement('h2'); patternTitle.textContent = '문형'
+  const patternActions = document.createElement('div')
+  for (const [action, text] of [['all', '전체'], ['none', '해제']] as const) {
+    const button = document.createElement('button'); button.type = 'button'; button.textContent = text
+    button.addEventListener('click', () => { scopeSelection.patternCategories = action === 'all' ? patternCategories : []; saveScope(); renderScopeOptions(); updateMenuCounts() })
+    patternActions.append(button)
+  }
+  patternHeading.append(patternTitle, patternActions)
+  const patternOptions = document.createElement('div'); patternOptions.className = 'scope-options'
+  patternOptions.replaceChildren(...patternCategories.map((category) => {
+    const label = document.createElement('label'); label.className = 'scope-option'
+    const input = document.createElement('input'); input.type = 'checkbox'; input.value = category; input.checked = scopeSelection.patternCategories.includes(category)
+    input.addEventListener('change', () => { scopeSelection.patternCategories = [...patternOptions.querySelectorAll<HTMLInputElement>('input:checked')].map((item) => item.value); saveScope(); updateMenuCounts() })
+    label.append(input, document.createTextNode(`${category} (${patterns.filter((pattern) => pattern.category === category).length})`)); return label
+  }))
+  patternGroup.append(patternHeading, patternOptions)
+  container.replaceChildren(...groups, vocabGroup, ...(patternCategories.length ? [patternGroup] : []))
   const posContainer = $<HTMLDivElement>('#scope-partsOfSpeech')
   posContainer.replaceChildren(...getScopeValues('partsOfSpeech').sort((a, b) => a.localeCompare(b, 'ko', { numeric: true })).map((value) => {
     const label = document.createElement('label'); label.className = 'scope-option'
@@ -413,6 +583,7 @@ function renderScopeOptions() {
     input.addEventListener('change', () => { scopeSelection.partsOfSpeech = [...posContainer.querySelectorAll<HTMLInputElement>('input:checked')].map((item) => item.value); saveScope(); updateMenuCounts() })
     label.append(input, document.createTextNode(value || '미지정')); return label
   }))
+  renderStarScopeOptions()
   updateScopeSummary()
 }
 
@@ -421,7 +592,7 @@ function updateScopeSummary() {
   const totalCategories = getScopeValues('sources').filter((source) => source !== '알짜 보카').reduce((sum, source) => sum + new Set(words.filter((word) => word.source === source).map((word) => word.category)).size, 0)
   const selectedCounts = [scopeSelection.sources.length, selectedCategories, scopeSelection.partsOfSpeech.length]
   const totalCount = [getScopeValues('sources').length, totalCategories, getScopeValues('partsOfSpeech').length]
-  $('#scope-summary').textContent = `선택된 단어 ${getScopedWords().length.toLocaleString()}개 · 출처 ${selectedCounts[0]}/${totalCount[0]} · 출처별 분류 ${selectedCounts[1]}/${totalCount[1]} · 품사 ${selectedCounts[2]}/${totalCount[2]}`
+  $('#scope-summary').textContent = `선택된 단어 ${getScopedWords().length.toLocaleString()}개 · 출처 ${selectedCounts[0]}/${totalCount[0]} · 출처별 분류 ${selectedCounts[1]}/${totalCount[1]} · 품사 ${selectedCounts[2]}/${totalCount[2]} · 문형 ${getScopedPatterns().length}개 · 필수 암기 ${starredItems().length}개`
 }
 
 function updateMenuCounts() {
@@ -432,6 +603,7 @@ function updateMenuCounts() {
   $('#review-tile-copy').textContent = `복습 ${dueCount}개 · 취약 ${weakCount}개`
   $('#due-review-copy').textContent = `복습할 단어 ${dueCount}개`
   $('#weak-review-copy').textContent = `어려움 표시 ${weakCount}개`
+  updateStarCounts()
   updateScopeSummary()
   renderDailyGoal()
   renderDashboard()
@@ -439,6 +611,37 @@ function updateMenuCounts() {
 
 function localDateKey(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function formatBuildTime(iso: string) {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
+function renderAppVersion() {
+  $('#app-version').textContent = `v ${APP_VERSION}${formatBuildTime(APP_BUILT_AT) ? ` · ${formatBuildTime(APP_BUILT_AT)} 빌드` : ''}`
+}
+
+let latestVersion = ''
+
+/** 서버의 version.json(배포 때 함께 올라감)과 지금 화면의 버전을 비교해, 다르면 새로고침 안내를 띄운다. */
+async function checkForUpdate() {
+  if (APP_VERSION === 'dev') return
+  try {
+    const response = await fetch(`${import.meta.env.BASE_URL}version.json?t=${Date.now()}`, { cache: 'no-store' })
+    if (!response.ok) return
+    const data = (await response.json()) as { version?: unknown }
+    if (typeof data.version !== 'string' || !data.version || data.version === APP_VERSION) return
+    latestVersion = data.version
+    $('#update-banner-text').textContent = `새 버전이 있어요 (${data.version})`
+    $('#update-banner').hidden = false
+  } catch { /* 오프라인이거나 version.json이 없으면 조용히 넘어간다 */ }
+}
+
+function reloadForUpdate() {
+  const url = new URL(window.location.href)
+  if (latestVersion) url.searchParams.set('v', latestVersion) // 주소를 바꿔 홈 화면 앱의 캐시된 index.html도 새로 받게 한다
+  window.location.replace(url.toString())
 }
 
 function renderJlptDday() {
@@ -471,9 +674,10 @@ function loadGameState() {
       attendanceDays: Array.isArray(saved.attendanceDays) ? saved.attendanceDays.filter((date): date is string => typeof date === 'string') : [],
       wordMissionDays: Array.isArray(saved.wordMissionDays) ? saved.wordMissionDays.filter((date): date is string => typeof date === 'string') : [],
       quizMissionDays: Array.isArray(saved.quizMissionDays) ? saved.quizMissionDays.filter((date): date is string => typeof date === 'string') : [],
+      patternMissionDays: Array.isArray(saved.patternMissionDays) ? saved.patternMissionDays.filter((date): date is string => typeof date === 'string') : [],
       quizAnswersByDay: saved.quizAnswersByDay && typeof saved.quizAnswersByDay === 'object' ? saved.quizAnswersByDay : {},
     }
-  } catch { gameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], quizAnswersByDay: {} } }
+  } catch { gameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], patternMissionDays: [], quizAnswersByDay: {} } }
 }
 
 function awardXp(amount: number) {
@@ -481,7 +685,7 @@ function awardXp(amount: number) {
   saveGameState(); renderGameProfile()
 }
 
-function claimDailyMission(key: 'attendanceDays' | 'wordMissionDays' | 'quizMissionDays', xp: number) {
+function claimDailyMission(key: 'attendanceDays' | 'wordMissionDays' | 'quizMissionDays' | 'patternMissionDays', xp: number) {
   const today = localDateKey()
   if (gameState[key].includes(today)) return
   gameState[key].push(today)
@@ -513,7 +717,7 @@ function renderGameProfile() {
 
 function renderDailyGoal() {
   const today = getDailySession()
-  const completed = today.completedIds.filter((id) => today.wordIds.includes(id)).length
+  const completed = learnedCount(today)
   const count = Math.min(WORD_GOAL, completed)
   $('#goal-count').textContent = `${count} / ${WORD_GOAL}개`
   $('#goal-fill').style.width = `${count / WORD_GOAL * 100}%`
@@ -525,11 +729,13 @@ function renderDailyGoal() {
 
 function renderDailyMissions(learnedWords: number) {
   const today = localDateKey()
-  const done = [gameState.attendanceDays.includes(today), gameState.wordMissionDays.includes(today), gameState.quizMissionDays.includes(today)]
+  const learnedPatterns = patternLearnedCount(getDailySession())
+  const done = [gameState.attendanceDays.includes(today), gameState.wordMissionDays.includes(today), gameState.quizMissionDays.includes(today), gameState.patternMissionDays.includes(today)]
   const missions = [
     { title: '출석하기', detail: '앱 방문', complete: done[0], progress: done[0] ? '완료' : '방문하면 완료' },
     { title: `단어 ${WORD_GOAL}개 학습하기`, detail: '오늘 학습', complete: done[1], progress: `${Math.min(WORD_GOAL, learnedWords)} / ${WORD_GOAL}` },
     { title: `퀴즈 ${QUIZ_GOAL}개 풀기`, detail: '오늘 푼 문제', complete: done[2], progress: `${Math.min(QUIZ_GOAL, gameState.quizAnswersByDay[today] ?? 0)} / ${QUIZ_GOAL}` },
+    { title: `문형 ${PATTERN_GOAL}개 학습하기`, detail: '오늘 학습', complete: done[3], progress: `${Math.min(PATTERN_GOAL, learnedPatterns)} / ${PATTERN_GOAL}` },
   ]
   $('#daily-missions').replaceChildren(...missions.map((mission) => {
     const row = document.createElement('div'); row.className = `daily-mission${mission.complete ? ' is-complete' : ''}`
@@ -552,7 +758,7 @@ function renderDashboard() {
   const weekly = days.map((day, index) => {
     const date = new Date(monday); date.setDate(monday.getDate() + index)
     const session = dailySessions[localDateKey(date)]
-    return { day, date, count: session ? new Set(session.completedIds.filter((id) => session.wordIds.includes(id))).size : 0 }
+    return { day, date, count: learnedCount(session) }
   })
   const weekTotal = weekly.reduce((sum, item) => sum + item.count, 0)
   $('#learned-total').textContent = `${weekTotal}개`
@@ -567,14 +773,14 @@ function renderDashboard() {
     column.setAttribute('aria-label', `${item.date.toLocaleDateString('ko-KR')}: ${item.count}개 학습`)
     column.append(count, track, label, date); return column
   }))
-  const dailyEntries = Object.entries(dailySessions).map(([date, session]) => ({ date, count: new Set(session.completedIds.filter((id) => session.wordIds.includes(id))).size })).filter((item) => item.count > 0).sort((a, b) => b.date.localeCompare(a.date))
+  const dailyEntries = Object.entries(dailySessions).map(([date, session]) => ({ date, count: learnedCount(session) })).filter((item) => item.count > 0).sort((a, b) => b.date.localeCompare(a.date))
   $('#daily-history-list').replaceChildren(...(dailyEntries.length ? dailyEntries.map((item) => {
     const row = document.createElement('div'); row.className = 'daily-history-row'
     const date = document.createElement('span'); date.textContent = new Date(`${item.date}T00:00:00`).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' })
     const count = document.createElement('strong'); count.textContent = `${item.count}개`; row.append(date, count); return row
   }) : [Object.assign(document.createElement('p'), { className: 'history-empty', textContent: '아직 학습 기록이 없어요.' })]))
   renderMonthlyCalendar()
-  const modeLabels: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성' }
+  const modeLabels: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성', pattern1: '문형 퀴즈 1', pattern2: '문형 퀴즈 2' }
   const validHistory = quizHistory.slice().sort((a, b) => b.completedAt.localeCompare(a.completedAt))
   $('#dashboard-recent-quizzes').replaceChildren(...(validHistory.length ? validHistory.slice(0, 3).map((item) => {
     const row = document.createElement('div'); row.className = 'quiz-history-row'
@@ -606,14 +812,16 @@ function saveQuizResult() {
 }
 
 function resetLearningData(kind: 'marks' | 'daily' | 'quiz' | 'all') {
-  const labels = { marks: '단어 학습 데이터', daily: '날짜별 단어 학습 기록', quiz: '퀴즈 이력', all: '전체 학습 데이터와 경험치' }
+  const labels = { marks: '단어 학습 데이터', daily: '날짜별 단어 학습 기록', quiz: '퀴즈 이력', all: '전체 학습 데이터, 별점, 청취 기록과 경험치' }
   if (!window.confirm(`${labels[kind]}을(를) 초기화할까요? 이 작업은 되돌릴 수 없습니다.`)) return
   if (kind === 'marks' || kind === 'all') { marks = {}; localStorage.removeItem(MARKS_KEY) }
   if (kind === 'daily' || kind === 'all') { dailySessions = {}; localStorage.removeItem(DAILY_SESSIONS_KEY) }
   if (kind === 'quiz' || kind === 'all') { quizHistory = []; localStorage.removeItem(QUIZ_HISTORY_KEY) }
   if (kind === 'all') {
-    gameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], quizAnswersByDay: {} }
+    gameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], patternMissionDays: [], quizAnswersByDay: {} }
     localStorage.removeItem(GAME_STATE_KEY)
+    stars = {}; localStorage.removeItem(STARS_KEY); renderStarScopeOptions()
+    radioStats = emptyRadioStats(); localStorage.removeItem(RADIO_STATS_KEY); renderRadioStats()
     savedStories = []; persistStories(savedStories)
   }
   saveMarks(); saveDailySessions(); saveGameState(); updateMenuCounts(); renderGameProfile()
@@ -833,7 +1041,7 @@ function renderJpopLyrics() {
 }
 
 function showJpopPage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; radioView.hidden = true; jpopView.hidden = false
   $('#jpop-status').textContent = jpopSongs.length ? '' : '표시할 가사가 없어요. 데이터 파일을 확인해 주세요.'
   renderJpopArtistOptions(); renderJpopSongOptions(); setActiveNav('nav-home')
 }
@@ -842,8 +1050,14 @@ function getDailySession(date = new Date()): DailySession {
   return dailySessions[localDateKey(date)] ?? { wordIds: [], completedIds: [] }
 }
 
+/** 하루에 학습한 단어 수(문형 제외). */
 function learnedCount(session?: DailySession) {
-  return session ? new Set(session.completedIds.filter((id) => session.wordIds.includes(id))).size : 0
+  return session ? new Set(session.completedIds.filter((id) => id < PATTERN_ID_BASE && session.wordIds.includes(id))).size : 0
+}
+
+/** 하루에 학습한 문형 수. */
+function patternLearnedCount(session?: DailySession) {
+  return session ? new Set(session.completedIds.filter((id) => id >= PATTERN_ID_BASE && session.wordIds.includes(id))).size : 0
 }
 
 /** 단어를 학습(어려움/좋음/쉬움 표시)할 때마다 오늘 학습한 단어로 기록한다. 같은 단어는 하루에 한 번만 센다. */
@@ -854,11 +1068,14 @@ function recordLearnedWord(wordId: number) {
   if (!session.completedIds.includes(wordId)) session.completedIds.push(wordId)
   dailySessions[key] = session
   saveDailySessions()
-  if (session.completedIds.length >= WORD_GOAL) claimDailyMission('wordMissionDays', GOAL_XP)
+  if (wordId >= PATTERN_ID_BASE) {
+    if (patternLearnedCount(session) >= PATTERN_GOAL) claimDailyMission('patternMissionDays', PATTERN_XP)
+  } else if (learnedCount(session) >= WORD_GOAL) claimDailyMission('wordMissionDays', GOAL_XP)
 }
 
 function renderDailyProgress() {
   $('#today-tile-copy').textContent = `오늘 ${learnedCount(getDailySession())}개 학습`
+  $('#pattern-tile-copy').textContent = `오늘 ${patternLearnedCount(getDailySession())}개 학습`
 }
 
 function renderMonthlyCalendar() {
@@ -886,13 +1103,14 @@ function renderMonthlyCalendar() {
   dailyCalendarGrid.replaceChildren(...blanks, ...cells)
 }
 
-function showHomeSubview(view: 'quiz' | 'review') {
+function showHomeSubview(view: 'quiz' | 'review' | 'listening') {
   homeMenu.hidden = true
   homeGoal.hidden = true
   learningDashboard.hidden = true
   homeSubview.hidden = false
   quizModes.hidden = view !== 'quiz'
   reviewModes.hidden = view !== 'review'
+  listeningModes.hidden = view !== 'listening'
 }
 
 function renderCard() {
@@ -903,14 +1121,14 @@ function renderCard() {
   document.querySelector('.mark-controls')!.toggleAttribute('hidden', !hasCards)
   emptyState.toggleAttribute('hidden', hasCards)
   if (!word) {
-    $('#empty-title').textContent = deck.length ? '이번 세션을 마쳤어요' : studyMode === 'today' ? '새로 학습할 단어가 없어요' : '복습할 단어가 없어요'
+    $('#empty-title').textContent = deck.length ? '이번 세션을 마쳤어요' : studyMode === 'star' ? '필수 암기할 항목이 없어요' : studyMode === 'pattern' ? '새로 학습할 문형이 없어요' : studyMode === 'today' ? '새로 학습할 단어가 없어요' : '복습할 단어가 없어요'
     $('#empty-message').textContent = deck.length
       ? '좋아요! 다음에 다시 만나요.'
-      : studyMode === 'today' ? '학습 범위의 단어를 모두 학습했어요. 복습할 단어는 복습 세션에서 만날 수 있어요.' : studyMode === 'review' ? '아직 복습 시간이 된 단어가 없어요.' : '아직 어려움으로 표시한 단어가 없어요.'
+      : studyMode === 'star' ? '카드 아래의 별을 눌러 필수 암기로 표시하거나, 학습 범위 탭에서 외울 별 개수가 선택돼 있는지 확인해 주세요.' : studyMode === 'pattern' ? '학습 범위의 문형을 모두 학습했거나 선택된 문형이 없어요. 학습 범위를 확인해 주세요.' : studyMode === 'today' ? '학습 범위의 단어를 모두 학습했어요. 복습할 단어는 복습 세션에서 만날 수 있어요.' : studyMode === 'review' ? '아직 복습 시간이 된 단어가 없어요.' : '아직 어려움으로 표시한 단어가 없어요.'
     return
   }
-  $('#counter').textContent = studyMode === 'today' ? `오늘 ${learnedCount(getDailySession())}개 학습` : `${String(cardIndex + 1).padStart(2, '0')} / ${deck.length}`
-  $('#group-label').textContent = studyMode === 'today' ? `남은 단어 ${deck.length - cardIndex}개` : studyMode === 'review' ? '스마트 복습' : '취약 단어'
+  $('#counter').textContent = studyMode === 'pattern' ? `오늘 ${patternLearnedCount(getDailySession())}개 학습` : studyMode === 'today' ? `오늘 ${learnedCount(getDailySession())}개 학습` : `${String(cardIndex + 1).padStart(2, '0')} / ${deck.length}`
+  $('#group-label').textContent = studyMode === 'pattern' ? `남은 문형 ${deck.length - cardIndex}개` : studyMode === 'today' ? `남은 단어 ${deck.length - cardIndex}개` : studyMode === 'review' ? '스마트 복습' : studyMode === 'star' ? `필수 암기 · 남은 ${deck.length - cardIndex}개` : '취약 단어'
   $('#word').textContent = word.word
   fitWordToCard()
   $('#reading').textContent = word.reading
@@ -921,6 +1139,7 @@ function renderCard() {
   $('#part-of-speech').textContent = word.partOfSpeech
   $('#word-origin').textContent = `${word.source} · ${word.category || '분류 미지정'}`
   $('#back-pos').textContent = word.partOfSpeech
+  renderStarRating($('#card-stars'), word)
   const importanceLabel = word.importance ? `중요도 ${word.importance}` : ''
   const importance = $('#importance')
   importance.textContent = importanceLabel
@@ -939,16 +1158,7 @@ function renderCard() {
   examplesList.replaceChildren(...examples.map((item) => {
     const li = document.createElement('li')
     const jp = document.createElement('p'); jp.className = 'example-jp'
-    const visibleExample = hideReadingAnnotations(item.example)
-    let cursor = 0
-    let found = visibleExample.indexOf(word.word, cursor)
-    while (found >= 0) {
-      jp.append(document.createTextNode(visibleExample.slice(cursor, found)))
-      const highlighted = document.createElement('strong'); highlighted.className = 'example-word-highlight'; highlighted.textContent = word.word; jp.append(highlighted)
-      cursor = found + word.word.length
-      found = visibleExample.indexOf(word.word, cursor)
-    }
-    jp.append(document.createTextNode(visibleExample.slice(cursor)))
+    appendHighlightedExample(jp, item, word)
     const actions = document.createElement('div'); actions.className = 'example-actions'
     const speak = document.createElement('button'); speak.type = 'button'; speak.className = 'example-action'; speak.textContent = '🔊 읽기'
     speak.addEventListener('click', () => speakJapaneseText(speakableExample(item.example)))
@@ -993,6 +1203,23 @@ function speakableExample(text: string) {
   return hideReadingAnnotations(text).replace(/^\s*\[[^\]]*\]\s*/, '')
 }
 
+/** 예문을 그리면서 단어(문형은 계산해 둔 위치)를 강조한다. */
+function appendHighlightedExample(parent: HTMLElement, item: Example, word: Word) {
+  const text = hideReadingAnnotations(item.example)
+  const ranges: number[][] = []
+  if (item.spans?.length) ranges.push(...item.spans)
+  else if (!isPattern(word) && word.word) {
+    for (let found = text.indexOf(word.word); found >= 0; found = text.indexOf(word.word, found + word.word.length)) ranges.push([found, found + word.word.length])
+  }
+  let cursor = 0
+  for (const [start, end] of ranges) {
+    parent.append(document.createTextNode(text.slice(cursor, start)))
+    const highlighted = document.createElement('strong'); highlighted.className = 'example-word-highlight'; highlighted.textContent = text.slice(start, end); parent.append(highlighted)
+    cursor = end
+  }
+  parent.append(document.createTextNode(text.slice(cursor)))
+}
+
 function hideReadingAnnotations(text: string) {
   return text.replace(/[（(][ぁ-ゖァ-ヺー・]+[）)]/g, '')
 }
@@ -1013,50 +1240,86 @@ function buildStudyDeck(scopedWords: Word[]): Word[] {
 
 /** 학습 중에 복습 시간이 된 단어(예: 10분이 지난 '어려움')를 바로 다음 카드로 끼워 넣는다. */
 function injectDueWords() {
-  if (studyMode !== 'today') return
+  if (studyMode !== 'today' && studyMode !== 'pattern') return
   const queued = new Set(deck.slice(cardIndex).map((word) => word.id))
-  const due = shuffled(getScopedWords().filter((word) => isDue(word) && !queued.has(word.id)))
+  const due = shuffled((studyMode === 'pattern' ? getScopedPatterns() : getScopedWords()).filter((word) => isDue(word) && !queued.has(word.id)))
   if (due.length) deck.splice(cardIndex, 0, ...due)
 }
 
 function startStudy(mode: StudyMode = 'today') {
   studyMode = mode
-  const scopedWords = getScopedWords()
-  if (mode === 'today') {
-    deck = buildStudyDeck(scopedWords)
+  if (mode === 'star') {
+    deck = shuffled(starredItems())
   } else {
-    const pool = scopedWords.filter(mode === 'review' ? isDue : isWeak)
-    deck = shuffled(pool).slice(0, 20)
+    const scopedWords = mode === 'pattern' ? getScopedPatterns() : getScopedWords()
+    if (mode === 'today' || mode === 'pattern') {
+      deck = buildStudyDeck(scopedWords)
+    } else {
+      const pool = scopedWords.filter(mode === 'review' ? isDue : isWeak)
+      deck = shuffled(pool).slice(0, 20)
+    }
   }
   cardIndex = 0
   revealed = false; examplesVisible = settings.autoShowExamples
   home.hidden = true; quiz.hidden = true; study.hidden = false
-  $('#study-heading').textContent = mode === 'today' ? '단어 학습' : mode === 'review' ? '스마트 복습' : '취약 단어 복습'
+  $('#study-heading').textContent = mode === 'today' ? '단어 학습' : mode === 'pattern' ? '문형 학습' : mode === 'review' ? '스마트 복습' : mode === 'star' ? '필수 암기' : '취약 단어 복습'
   renderCard()
-  if (deck[0] && settings.autoPlayWord) speakJapaneseText(deck[0].reading || deck[0].word)
+  if (deck[0] && settings.autoPlayWord) speakJapaneseText(wordSpeech(deck[0]))
 }
 
 function containsKanji(word: Word) { return /\p{Script=Han}/u.test(word.word) }
 
-function makeQuestions(mode: QuizMode, questionCount: number): Question[] {
+/** 퀴즈 모드별로 출제할 수 있는 단어(문형) 목록. 문형 퀴즈 2는 예문에서 문형 위치를 찾은 문형만 나온다. */
+function quizPool(mode: QuizMode) {
+  if (mode === 'pattern1') return getScopedPatterns()
+  if (mode === 'pattern2') return getScopedPatterns().filter((pattern) => examplesById.get(pattern.id)?.[0]?.spans?.length)
   const scopedWords = getScopedWords()
-  const poolWords = mode === 'kanjiReading' || mode === 'kanjiWriting' ? scopedWords.filter(containsKanji) : mode === 'context' ? scopedWords.filter((word) => (examplesById.get(word.id) ?? []).length > 0) : scopedWords
-  const pool = shuffled(poolWords).slice(0, questionCount)
-  return pool.flatMap((answer) => {
+  return mode === 'kanjiReading' || mode === 'kanjiWriting' ? scopedWords.filter(containsKanji) : mode === 'context' ? scopedWords.filter((word) => (examplesById.get(word.id) ?? []).length > 0) : scopedWords
+}
+
+function isVerb(word: Word) { return VERB_POS.includes(word.partOfSpeech) }
+
+/** 같은 품사인지 비교하기 위한 묶음. 동사와 복합동사는 모두 '동사'로 본다. */
+function partOfSpeechGroup(word: Word) { return isVerb(word) ? VERB_POS[0] : word.partOfSpeech }
+
+/** 읽기(없으면 표기)의 마지막 글자. 동사의 어미(る·う·く…)를 비교할 때 쓴다. */
+function lastKana(word: Word) { return Array.from((word.reading || word.word).trim()).pop() ?? '' }
+
+/**
+ * 오답 보기로 쓸 수 있는지: 정답과 같은 품사여야 하고, 정답이 동사이면 읽기의 마지막 글자까지 같아야 한다.
+ * (예: 정답이 くる 이면 る로 끝나는 동사만) 문형은 문형끼리만 비교한다.
+ */
+function fitsAnswerKind(answer: Word, candidate: Word) {
+  if (isPattern(answer) || isPattern(candidate)) return isPattern(answer) === isPattern(candidate)
+  if (partOfSpeechGroup(candidate) !== partOfSpeechGroup(answer)) return false
+  return !isVerb(answer) || lastKana(candidate) === lastKana(answer)
+}
+
+function makeQuestions(mode: QuizMode, questionCount: number): Question[] {
+  const poolWords = quizPool(mode)
+  const made: Question[] = []
+  // 같은 품사(동사는 같은 어미)의 보기를 4개 채울 수 없는 단어는 건너뛰고, 다음 후보로 문제 수를 채운다.
+  for (const answer of shuffled(poolWords)) {
+    if (made.length >= questionCount) break
     const examples = examplesById.get(answer.id) ?? []
-    const example = mode === 'context' ? shuffled(examples)[0] : undefined
-    if (mode === 'context' && !example) return []
+    const example = mode === 'context' ? shuffled(examples)[0] : mode === 'pattern2' ? examples[0] : undefined
+    if ((mode === 'context' || mode === 'pattern2') && !example) continue
     const answerLabel = quizOptionLabel(answer, mode)
-    const distractors = shuffled(poolWords.filter((word) => word.id !== answer.id && quizOptionLabel(word, mode) !== answerLabel)).filter((word, index, options) => options.findIndex((candidate) => quizOptionLabel(candidate, mode) === quizOptionLabel(word, mode)) === index).slice(0, 4)
-    const options = shuffled([answer, ...distractors])
-    return options.length === 5 ? [{ answer, options, example }] : []
-  })
+    // 문형은 같은 분류·같은 형태(～로 시작하는지)의 문형을 우선 오답 보기로 써서 너무 쉬운 문제가 되지 않게 한다.
+    const core = (word: Word) => word.word.replace(/\([^)]*\)|お\/ご|[～\s]/g, '')
+    const overlaps = (word: Word) => isPattern(word) && core(word).length >= 2 && core(answer).length >= 2 && (core(word).includes(core(answer)) || core(answer).includes(core(word)))
+    const similarity = (word: Word) => isPattern(word) ? Number(word.category !== answer.category) + 2 * Number(word.word.startsWith('～') !== answer.word.startsWith('～')) : 0
+    const candidates = poolWords.filter((word) => word.id !== answer.id && fitsAnswerKind(answer, word) && quizOptionLabel(word, mode) !== answerLabel && (!isPattern(word) || word.word !== answer.word) && !overlaps(word))
+    const distractors = shuffled(candidates).sort((a, b) => similarity(a) - similarity(b)).filter((word, index, options) => options.findIndex((candidate) => quizOptionLabel(candidate, mode) === quizOptionLabel(word, mode)) === index).slice(0, 4)
+    if (distractors.length === 4) made.push({ answer, options: shuffled([answer, ...distractors]), example })
+  }
+  return made
 }
 
 function startQuiz(mode: QuizMode) {
-  const scopeWords = getScopedWords()
-  const available = mode === 'kanjiReading' || mode === 'kanjiWriting' ? scopeWords.filter(containsKanji).length : mode === 'context' ? scopeWords.filter((word) => (examplesById.get(word.id) ?? []).length > 0).length : scopeWords.length
-  if (available < 10) { $('#status').textContent = '퀴즈를 시작하려면 현재 학습 범위에 출제 가능한 단어가 10개 이상 필요해요.'; return }
+  const available = quizPool(mode).length
+  const subject = mode === 'pattern1' || mode === 'pattern2' ? '문형' : '단어'
+  if (available < 10) { $('#status').textContent = `퀴즈를 시작하려면 현재 학습 범위에 출제 가능한 ${subject}이(가) 10개 이상 필요해요.`; return }
   const nextQuestions = makeQuestions(mode, Math.min(settings.quizCounts[mode], available))
   if (nextQuestions.length < 10) { $('#status').textContent = '현재 학습 범위에서 5지선다 문제를 10개 이상 만들 수 없어요. 학습 범위를 넓혀 주세요.'; return }
   quizMode = mode; questions = nextQuestions; answers = Array(questions.length).fill(null); quizChecked = Array(questions.length).fill(false); quizIndex = 0; quizDone = false; quizResultProcessed = false; quizXpChange = 0; quizBaseXp = 0; quizGradeBonus = 0
@@ -1068,7 +1331,7 @@ function speakQuizQuestion() {
   const question = questions[quizIndex]
   if (!question || !('speechSynthesis' in window)) return
   window.speechSynthesis.cancel()
-  const utterance = new SpeechSynthesisUtterance(question.answer.reading || question.answer.word)
+  const utterance = new SpeechSynthesisUtterance(wordSpeech(question.answer))
   utterance.lang = 'ja-JP'
   window.speechSynthesis.speak(utterance)
 }
@@ -1113,7 +1376,7 @@ function renderQuiz(announceListening = false) {
     const review = $('#quiz-review')
   review.replaceChildren(...(missed.length ? missed.map(({ q, selected }) => {
       const item = document.createElement('article'); item.className = 'review-item'
-      const title = document.createElement('strong'); title.textContent = `${q.answer.word} (${q.answer.reading})`
+      const title = document.createElement('strong'); title.textContent = q.answer.reading ? `${q.answer.word} (${q.answer.reading})` : q.answer.word
       const your = document.createElement('p'); your.textContent = `내 답: ${selected ? quizOptionLabel(selected, quizMode) : '선택하지 않음'}`
       const correctAnswer = document.createElement('p'); correctAnswer.textContent = `정답: ${quizOptionLabel(q.answer, quizMode)}`
       item.append(title, your, correctAnswer); return item
@@ -1122,21 +1385,28 @@ function renderQuiz(announceListening = false) {
   }
   const question = questions[quizIndex]
   if (!question) return
-  const title: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성' }
+  const title: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성', pattern1: '문형 퀴즈 1', pattern2: '문형 퀴즈 2' }
   $('#quiz-title').textContent = title[quizMode]
   $('#quiz-difficulty').toggleAttribute('hidden', quizMode !== 'context')
   $('#quiz-counter').textContent = `${quizIndex + 1} / ${questions.length}`
   $('#quiz-total').textContent = `${questions.length}문제`
-  const instruction: Record<QuizMode, string> = { meaning: '일본어 단어의 뜻을 고르세요.', word: '뜻에 맞는 일본어 단어를 고르세요.', listening: '발음을 듣고 해당하는 뜻을 고르세요.', kanjiReading: '한자를 보고 요미가나를 고르세요.', kanjiWriting: '요미가나에 맞는 한자 표기를 고르세요.', context: '빈칸에 들어갈 알맞은 단어를 고르세요.' }
+  const instruction: Record<QuizMode, string> = { meaning: '일본어 단어의 뜻을 고르세요.', word: '뜻에 맞는 일본어 단어를 고르세요.', listening: '발음을 듣고 해당하는 뜻을 고르세요.', kanjiReading: '한자를 보고 요미가나를 고르세요.', kanjiWriting: '요미가나에 맞는 한자 표기를 고르세요.', context: '빈칸에 들어갈 알맞은 단어를 고르세요.', pattern1: '문형의 뜻을 고르세요.', pattern2: '빈칸에 들어갈 알맞은 문형을 고르세요.' }
   $('#quiz-instruction').textContent = instruction[quizMode]
   const prompt = $('#question')
-  prompt.classList.toggle('meaning-question', quizMode === 'meaning')
+  prompt.classList.toggle('meaning-question', quizMode === 'meaning' || quizMode === 'pattern1')
   if (quizMode === 'context' && question.example) {
     const escapedReading = question.answer.reading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const conjugatedForm = new RegExp(`[一-龯々ぁ-ゖァ-ヺー]+(?=\\(${escapedReading}\\))`)
     const redacted = question.example.example.replace(conjugatedForm, '＿＿＿＿')
     prompt.textContent = hideReadingAnnotations(redacted.includes('＿＿＿＿') ? redacted : question.example.example.replace(question.answer.word, '＿＿＿＿'))
-  } else if (quizMode === 'meaning') {
+  } else if (quizMode === 'pattern2' && question.example) {
+    const sentence = document.createElement('span'); sentence.className = 'pattern-sentence'
+    let blanked = ''; let cursor = 0
+    for (const [start, end] of question.example.spans ?? []) { blanked += question.example.example.slice(cursor, start) + '＿＿＿＿'; cursor = end }
+    sentence.textContent = blanked + question.example.example.slice(cursor)
+    const hint = document.createElement('small'); hint.className = 'pattern-hint'; hint.textContent = question.example.meaning
+    prompt.replaceChildren(sentence, hint)
+  } else if (quizMode === 'meaning' || quizMode === 'pattern1') {
     prompt.classList.add('meaning-question')
     const kanji = document.createElement('span'); kanji.className = 'meaning-kanji'; kanji.textContent = question.answer.word
     const reading = document.createElement('span'); reading.className = 'meaning-reading'; reading.textContent = question.answer.reading
@@ -1147,7 +1417,7 @@ function renderQuiz(announceListening = false) {
   }
   const questionCard = document.querySelector('.question-card')!
   questionCard.classList.toggle('listening-prompt', quizMode === 'listening')
-  questionCard.classList.toggle('context-prompt', quizMode === 'context')
+  questionCard.classList.toggle('context-prompt', quizMode === 'context' || quizMode === 'pattern2')
   const listenAgain = $('#listen-again') as HTMLButtonElement
   listenAgain.hidden = quizMode !== 'listening'
   if (announceListening && quizMode === 'listening') speakQuizQuestion()
@@ -1186,7 +1456,7 @@ function renderQuizWordCard(word: Word | null) {
   const head = document.createElement('div'); head.className = 'qwc-head'
   const title = document.createElement('strong'); title.className = 'qwc-word'; title.textContent = word.word
   const speak = document.createElement('button'); speak.className = 'qwc-speak'; speak.type = 'button'; speak.textContent = '🔊'; speak.setAttribute('aria-label', `${word.word} 발음 듣기`)
-  speak.addEventListener('click', () => speakJapaneseText(word.reading || word.word))
+  speak.addEventListener('click', () => speakJapaneseText(wordSpeech(word)))
   head.append(title, speak)
   const reading = document.createElement('p'); reading.className = 'qwc-reading'; reading.textContent = word.reading
   reading.hidden = !word.reading || word.reading === word.word
@@ -1195,16 +1465,7 @@ function renderQuizWordCard(word: Word | null) {
   for (const item of examplesById.get(word.id) ?? []) {
     const li = document.createElement('li')
     const jp = document.createElement('div'); jp.className = 'qwc-jp'
-    const visible = hideReadingAnnotations(item.example)
-    let cursor = 0
-    let found = word.word ? visible.indexOf(word.word, cursor) : -1
-    while (found >= 0) {
-      jp.append(document.createTextNode(visible.slice(cursor, found)))
-      const highlighted = document.createElement('strong'); highlighted.className = 'example-word-highlight'; highlighted.textContent = word.word; jp.append(highlighted)
-      cursor = found + word.word.length
-      found = visible.indexOf(word.word, cursor)
-    }
-    jp.append(document.createTextNode(visible.slice(cursor)))
+    appendHighlightedExample(jp, item, word)
     const read = document.createElement('button'); read.type = 'button'; read.className = 'example-action qwc-read'; read.textContent = '🔊 읽기'
     read.setAttribute('aria-label', '예문 읽기')
     read.addEventListener('click', () => speakJapaneseText(speakableExample(item.example)))
@@ -1215,19 +1476,237 @@ function renderQuizWordCard(word: Word | null) {
   examples.hidden = !examples.childElementCount
   const foot = document.createElement('div'); foot.className = 'qwc-foot'
   foot.append(Object.assign(document.createElement('span'), { textContent: word.partOfSpeech }), Object.assign(document.createElement('span'), { textContent: `${word.source} · ${word.category || '분류 미지정'}` }))
-  card.append(head, reading, meaning, examples, foot)
+  const rating = document.createElement('div'); rating.className = 'card-stars qwc-stars'; renderStarRating(rating, word)
+  card.append(head, reading, meaning, examples, foot, rating)
 }
 
 function quizOptionLabel(word: Word, mode: QuizMode) {
-  if (mode === 'kanjiWriting' || mode === 'context') return word.word
+  if (mode === 'kanjiWriting' || mode === 'context' || mode === 'pattern2') return word.word
   if (mode === 'word') return `${word.word} (${word.reading})`
   if (mode === 'kanjiReading') return word.reading
   return word.meaning
 }
 
+// ---------- 청해 연습: 실시간 라디오 ----------
+let radioStats: RadioStats = { byDay: {}, totalSeconds: 0, xpBlocks: 0 }
+let radioState: RadioState = 'idle'
+let radioAudio: HTMLAudioElement | null = null
+let radioHls: HlsInstance | null = null
+let radioMode: 'native' | 'hls' | null = null
+let radioForceHls = false // 직접 재생(네이티브 HLS)이 실패하면 hls.js로 다시 시도한다
+let radioRetries = 0
+let radioAttempt = 0 // 재생 시도 번호: 대체 재생으로 넘어간 뒤 도착하는 이전 시도의 오류는 무시한다
+let radioLastWall = 0
+let radioLastTime = 0
+let radioLastSave = 0
+let radioXpNoteTimer = 0
+let hlsLoader: Promise<HlsConstructor> | null = null
+
+function emptyRadioStats(): RadioStats { return { byDay: {}, totalSeconds: 0, xpBlocks: 0 } }
+
+function saveRadioStats() {
+  radioLastSave = Date.now()
+  try { localStorage.setItem(RADIO_STATS_KEY, JSON.stringify(radioStats)) } catch { $('#status').textContent = '청취 기록을 저장하지 못했습니다.' }
+}
+
+function loadRadioStats() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(RADIO_STATS_KEY) ?? 'null') as Partial<RadioStats> | null
+    const byDay = Object.fromEntries(Object.entries(saved?.byDay ?? {}).filter(([key, value]) => /^\d{4}-\d{2}-\d{2}$/.test(key) && typeof value === 'number' && Number.isFinite(value) && value > 0))
+    const total = typeof saved?.totalSeconds === 'number' && Number.isFinite(saved.totalSeconds) ? Math.max(0, saved.totalSeconds) : 0
+    const blocks = typeof saved?.xpBlocks === 'number' && Number.isFinite(saved.xpBlocks) ? Math.max(0, Math.floor(saved.xpBlocks)) : Math.floor(total / RADIO_XP_SECONDS)
+    radioStats = { byDay: byDay as Record<string, number>, totalSeconds: total, xpBlocks: Math.min(blocks, Math.floor(total / RADIO_XP_SECONDS)) }
+  } catch { radioStats = emptyRadioStats() }
+}
+
+function formatDuration(totalSeconds: number) {
+  const seconds = Math.floor(totalSeconds)
+  const hours = Math.floor(seconds / 3600); const minutes = Math.floor(seconds % 3600 / 60); const rest = seconds % 60
+  return hours > 0 ? `${hours}시간 ${minutes}분` : minutes > 0 ? `${minutes}분 ${rest}초` : `${rest}초`
+}
+
+function radioWeekSeconds() {
+  const today = new Date()
+  const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7))
+  let sum = 0
+  for (let index = 0; index < 7; index++) { const day = new Date(monday); day.setDate(monday.getDate() + index); sum += radioStats.byDay[localDateKey(day)] ?? 0 }
+  return sum
+}
+
+function renderRadioStats() {
+  const today = radioStats.byDay[localDateKey()] ?? 0
+  $('#radio-tile-copy').textContent = `오늘 ${formatDuration(today)} 청취`
+  if (radioView.hidden) return
+  $('#radio-stat-today').textContent = formatDuration(today)
+  $('#radio-stat-week').textContent = formatDuration(radioWeekSeconds())
+  $('#radio-stat-total').textContent = formatDuration(radioStats.totalSeconds)
+  const remainder = radioStats.totalSeconds % RADIO_XP_SECONDS
+  $('#radio-progress-fill').style.width = `${remainder / RADIO_XP_SECONDS * 100}%`
+  $('#radio-progress').setAttribute('aria-valuenow', String(Math.floor(remainder)))
+  $('#radio-progress-text').textContent = `다음 +${RADIO_XP} XP까지 ${formatDuration(RADIO_XP_SECONDS - remainder)} (${formatDuration(remainder)} / 10분)`
+}
+
+/** 실제로 재생된 시간(초)을 오늘 기록과 누적에 더하고, 누적 10분마다 경험치를 준다. 10분 미만 잔여분은 날짜가 바뀌어도 이어서 쌓인다. */
+function addRadioSeconds(seconds: number) {
+  const key = localDateKey()
+  radioStats.byDay[key] = (radioStats.byDay[key] ?? 0) + seconds
+  radioStats.totalSeconds += seconds
+  const earned = Math.floor(radioStats.totalSeconds / RADIO_XP_SECONDS)
+  if (earned > radioStats.xpBlocks) {
+    const xp = (earned - radioStats.xpBlocks) * RADIO_XP
+    radioStats.xpBlocks = earned
+    saveRadioStats(); awardXp(xp)
+    const note = $('#radio-xp-note'); note.textContent = `🎧 10분 청취 완료! +${xp} XP`
+    window.clearTimeout(radioXpNoteTimer); radioXpNoteTimer = window.setTimeout(() => { note.textContent = '' }, 6000)
+  } else if (Date.now() - radioLastSave > 5000) saveRadioStats()
+}
+
+/** 1초마다 호출: 오디오의 재생 위치가 실제로 흐른 만큼만 청취 시간으로 센다(일시정지·버퍼링·오류·되감기/건너뛰기는 제외). */
+function radioTick() {
+  const audio = radioAudio
+  const now = performance.now()
+  const flowing = Boolean(audio) && (radioState === 'playing' || radioState === 'buffering') && !audio!.paused && !audio!.ended && audio!.readyState >= 3
+  if (flowing && radioLastWall > 0) {
+    const wall = (now - radioLastWall) / 1000
+    const played = audio!.currentTime - radioLastTime
+    if (played > 0 && played <= wall + 0.75) addRadioSeconds(Math.min(played, wall))
+  }
+  // 브라우저가 stalled 등을 잘못 알려도 실제로 재생 위치가 흐르면 '재생 중'으로 바로잡는다.
+  if (radioState === 'buffering' && flowing && audio!.currentTime > radioLastTime) setRadioState('playing')
+  else if ((radioState === 'playing' || radioState === 'buffering') && audio?.paused) setRadioState('paused') // 이벤트 없이 멈춘 경우(표시와 실제 상태를 맞춘다)
+  radioLastWall = now
+  radioLastTime = audio?.currentTime ?? 0
+  renderRadioStats()
+}
+
+function setRadioState(state: RadioState, message = '') {
+  radioState = state
+  const labels: Record<RadioState, string> = { idle: '정지됨', loading: '연결 중…', playing: '재생 중 · LIVE', buffering: '버퍼링 중…', paused: '일시정지', error: '오류' }
+  $('#radio-status').textContent = labels[state]
+  $('#radio-dot').className = `radio-dot is-${state}`
+  const active = state === 'playing' || state === 'buffering' || state === 'loading'
+  const toggle = $('#radio-toggle') as HTMLButtonElement
+  toggle.textContent = active ? '⏸ 일시정지' : state === 'error' ? '↻ 다시 시도' : '▶ 재생'
+  toggle.setAttribute('aria-pressed', String(active))
+  const error = $('#radio-error'); error.textContent = state === 'error' ? message : ''; error.hidden = state !== 'error'
+  $('#listening-tile-copy').textContent = state === 'playing' || state === 'buffering' ? '● 라디오 재생 중' : '라디오 · 스크립트'
+  if (state !== 'playing' && state !== 'buffering') radioLastWall = 0
+  if (state === 'paused' || state === 'error' || state === 'idle') saveRadioStats()
+}
+
+function loadHlsJs(): Promise<HlsConstructor> {
+  const existing = (window as unknown as { Hls?: HlsConstructor }).Hls
+  if (existing) return Promise.resolve(existing)
+  hlsLoader ??= new Promise<HlsConstructor>((resolve, reject) => {
+    const script = document.createElement('script'); script.src = HLS_JS_URL; script.async = true
+    script.onload = () => { const loaded = (window as unknown as { Hls?: HlsConstructor }).Hls; if (loaded) resolve(loaded); else reject(new Error('HLS_LOAD')) }
+    script.onerror = () => { hlsLoader = null; script.remove(); reject(new Error('HLS_LOAD')) }
+    document.head.append(script)
+  })
+  return hlsLoader
+}
+
+function teardownRadioStream() {
+  radioHls?.destroy(); radioHls = null
+  if (radioAudio) { radioAudio.removeAttribute('src'); radioAudio.load() }
+  radioMode = null
+}
+
+/** 브라우저의 직접 HLS 재생이 연결 단계에서 실패하면 hls.js 대체 재생으로 한 번 다시 시도한다. */
+function retryRadioWithHls() {
+  if (radioMode !== 'native' || radioForceHls || radioState !== 'loading') return false
+  radioForceHls = true; void startRadio()
+  return true
+}
+
+function failRadio(reason: unknown) {
+  const name = reason instanceof Error || reason instanceof DOMException ? reason.name : ''
+  const text = reason instanceof Error ? reason.message : String(reason ?? '')
+  if (name === 'AbortError') return // 재생을 시작하던 중 일시정지/재시작해서 생긴 정상적인 중단
+  if (name !== 'NotAllowedError' && retryRadioWithHls()) return
+  const mediaCode = radioAudio?.error?.code
+  const message = name === 'NotAllowedError' ? '브라우저가 재생을 막았어요. 재생 버튼을 한 번 더 눌러 주세요.'
+    : text === 'HLS_LOAD' ? '이 브라우저는 HLS를 직접 재생하지 못하고, 대체 재생 모듈도 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.'
+    : text === 'HLS_UNSUPPORTED' ? '이 브라우저에서는 HLS 라디오를 재생할 수 없어요. 최신 Chrome·Edge·Safari·Firefox에서 열어 주세요.'
+    : text.startsWith('HLS_FATAL') ? `방송에 연결하지 못했어요. 네트워크 상태를 확인하고 잠시 뒤 다시 시도해 주세요. (${text.replace('HLS_FATAL:', '').trim()})`
+    : mediaCode === 2 ? '네트워크 오류로 방송이 끊겼어요. 연결을 확인하고 다시 시도해 주세요.'
+    : mediaCode === 3 ? '방송 오디오를 해석하지 못했어요. 다시 시도해 주세요.'
+    : mediaCode === 4 ? '이 브라우저에서 방송 형식을 재생할 수 없어요.'
+    : '라디오를 재생하지 못했어요. 잠시 뒤 다시 시도해 주세요.'
+  teardownRadioStream()
+  setRadioState('error', message)
+}
+
+function getRadioAudio() {
+  if (radioAudio) return radioAudio
+  const audio = new Audio(); audio.preload = 'none'
+  audio.addEventListener('playing', () => { radioRetries = 0; radioLastWall = performance.now(); radioLastTime = audio.currentTime; setRadioState('playing') })
+  audio.addEventListener('waiting', () => { if (radioState === 'playing') setRadioState('buffering') })
+  audio.addEventListener('pause', () => { if (radioState === 'playing' || radioState === 'buffering' || radioState === 'loading') setRadioState('paused') })
+  audio.addEventListener('ended', () => failRadio(new Error('방송이 끝났어요')))
+  audio.addEventListener('error', () => {
+    if (!audio.getAttribute('src')) return // 일시정지하며 소스를 비울 때 나는 이벤트
+    failRadio(audio.error)
+  })
+  radioAudio = audio
+  return audio
+}
+
+async function attachRadioSource(audio: HTMLAudioElement) {
+  if (!radioForceHls && audio.canPlayType('application/vnd.apple.mpegurl') !== '') { // Safari·iOS·일부 Android: HLS 직접 재생
+    radioMode = 'native'; audio.src = RADIO_URL; return
+  }
+  const Hls = await loadHlsJs()
+  if (!Hls.isSupported()) throw new Error('HLS_UNSUPPORTED')
+  radioMode = 'hls'
+  const hls = new Hls({ lowLatencyMode: false }); radioHls = hls
+  hls.on(Hls.Events.ERROR, (_event, data) => {
+    if (!data.fatal || hls !== radioHls) return
+    if (radioRetries < 3 && data.type === Hls.ErrorTypes.NETWORK_ERROR) { radioRetries++; setRadioState('buffering'); hls.startLoad(); return }
+    if (radioRetries < 3 && data.type === Hls.ErrorTypes.MEDIA_ERROR) { radioRetries++; hls.recoverMediaError(); return }
+    failRadio(new Error(`HLS_FATAL:${data.details ?? data.type ?? ''}`))
+  })
+  hls.loadSource(RADIO_URL); hls.attachMedia(audio)
+}
+
+async function startRadio() {
+  const audio = getRadioAudio()
+  radioRetries = 0
+  const attempt = ++radioAttempt
+  teardownRadioStream() // 일시정지 후 재생하면 멈춘 지점이 아니라 현재 방송(라이브)에 다시 연결한다
+  setRadioState('loading')
+  try {
+    await attachRadioSource(audio)
+    if (attempt !== radioAttempt || radioState !== 'loading') return // 연결 중에 일시정지했거나 다른 시도로 넘어간 경우
+    if ('mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({ title: 'NHK WORLD RADIO JAPAN', artist: '실시간 라디오', album: '이인화의 JLPT' })
+        navigator.mediaSession.setActionHandler('play', () => { void startRadio() })
+        navigator.mediaSession.setActionHandler('pause', pauseRadio)
+      } catch { /* 일부 브라우저는 미디어 세션 일부 기능을 지원하지 않는다 */ }
+    }
+    await audio.play()
+  } catch (error) { if (attempt === radioAttempt) failRadio(error) }
+}
+
+function pauseRadio() {
+  radioAttempt++
+  radioAudio?.pause()
+  teardownRadioStream()
+  setRadioState('paused')
+}
+
+function showRadioPage() {
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = false
+  setActiveNav('nav-home'); renderRadioStats()
+}
+
+function showListeningMenu() { goHome(); showHomeSubview('listening') }
+
 function goHome() {
-  home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true
-  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true
+  home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true
+  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true; listeningModes.hidden = true
   homeGoal.hidden = false; learningDashboard.hidden = false
   setActiveNav('nav-home')
   const now = new Date(); calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1)
@@ -1244,12 +1723,12 @@ function setActiveNav(id: string) {
 }
 
 function showScopePage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; scopeView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scopeView.hidden = false
   renderScopeOptions(); setActiveNav('nav-scope')
 }
 
 function showSettingsPage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; storyView.hidden = true; jpopView.hidden = true; settingsView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; settingsView.hidden = false
   setActiveNav('nav-settings')
 }
 
@@ -1257,6 +1736,13 @@ $('#nav-home').addEventListener('click', goHome)
 $('#nav-scope').addEventListener('click', showScopePage)
 $('#nav-settings').addEventListener('click', showSettingsPage)
 $('#tile-jpop').addEventListener('click', showJpopPage)
+$('#update-banner-reload').addEventListener('click', reloadForUpdate)
+$('#tile-listening').addEventListener('click', () => showHomeSubview('listening'))
+$('#listening-radio').addEventListener('click', showRadioPage)
+$('#radio-back').addEventListener('click', showListeningMenu)
+$('#radio-toggle').addEventListener('click', () => { if (radioState === 'playing' || radioState === 'buffering' || radioState === 'loading') pauseRadio(); else void startRadio() })
+window.addEventListener('pagehide', saveRadioStats)
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveRadioStats() })
 $('#jpop-home').addEventListener('click', goHome)
 $('#jpop-artist').addEventListener('change', renderJpopSongOptions)
 $('#jpop-song').addEventListener('change', renderJpopLyrics)
@@ -1273,6 +1759,7 @@ $('#quiz-summary-toggle').addEventListener('click', () => {
 })
 document.querySelectorAll<HTMLButtonElement>('[data-reset]').forEach((button) => button.addEventListener('click', () => resetLearningData(button.dataset.reset as 'marks' | 'daily' | 'quiz' | 'all')))
 $('#tile-today').addEventListener('click', () => startStudy('today'))
+$('#tile-pattern').addEventListener('click', () => startStudy('pattern'))
 $('#calendar-prev').addEventListener('click', () => { calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1); renderMonthlyCalendar() })
 $('#calendar-next').addEventListener('click', () => { calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1); renderMonthlyCalendar() })
 $('#tile-quiz').addEventListener('click', () => showHomeSubview('quiz'))
@@ -1298,8 +1785,14 @@ $('#quiz-listening').addEventListener('click', () => startQuiz('listening'))
 $('#quiz-kanji-reading').addEventListener('click', () => startQuiz('kanjiReading'))
 $('#quiz-kanji-writing').addEventListener('click', () => startQuiz('kanjiWriting'))
 $('#quiz-context').addEventListener('click', () => startQuiz('context'))
+$('#quiz-pattern1').addEventListener('click', () => startQuiz('pattern1'))
+$('#quiz-pattern2').addEventListener('click', () => startQuiz('pattern2'))
 $('#review-due').addEventListener('click', () => startStudy('review'))
 $('#review-weak').addEventListener('click', () => startStudy('weak'))
+$('#review-star').addEventListener('click', () => startStudy('star'))
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-star-scope-action]')) {
+  button.addEventListener('click', () => { starScope = button.dataset.starScopeAction === 'all' ? [...STAR_LEVELS] : []; saveStarScope(); renderStarScopeOptions(); updateMenuCounts() })
+}
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-scope-action]')) {
   button.addEventListener('click', () => {
     const key = button.dataset.scopeAction as ScopeKey
@@ -1313,6 +1806,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-scope-a
 }
 $('#setting-auto-play').addEventListener('change', (event) => { settings.autoPlayWord = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
 $('#setting-auto-examples').addEventListener('change', (event) => { settings.autoShowExamples = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
+$('#setting-jpop-font-size').addEventListener('input', (event) => { settings.jpopFontSize = clampJpopFontSize(Number((event.currentTarget as HTMLInputElement).value)); saveSettings(); applyJpopFontSize() })
 $('#setting-dark-mode').addEventListener('change', (event) => { settings.darkMode = (event.currentTarget as HTMLInputElement).checked; saveSettings(); applyTheme() })
 for (const select of document.querySelectorAll<HTMLSelectElement>('[data-quiz-count]')) {
   select.addEventListener('change', () => {
@@ -1326,16 +1820,16 @@ flashcard.addEventListener('click', () => { if (deck[cardIndex]) { revealed = !r
 $('#toggle-examples').addEventListener('click', () => { examplesVisible = !examplesVisible; renderCard() })
 $('#speak').addEventListener('click', () => {
   const word = deck[cardIndex]
-  if (word) speakJapaneseText(word.reading || word.word)
+  if (word) speakJapaneseText(wordSpeech(word))
 })
 document.querySelectorAll<HTMLButtonElement>('[data-mark]').forEach((button) => button.addEventListener('click', () => {
   const word = deck[cardIndex]; if (!word) return
   marks[word.id] = { mark: button.dataset.mark as Mark, at: Date.now() }; saveMarks()
-  if (studyMode === 'today') recordLearnedWord(word.id)
+  if (studyMode === 'today' || studyMode === 'pattern') recordLearnedWord(word.id)
   updateMenuCounts()
   cardIndex += 1; injectDueWords(); revealed = false; examplesVisible = settings.autoShowExamples; renderCard()
   const nextWord = deck[cardIndex]
-  if (nextWord && settings.autoPlayWord) speakJapaneseText(nextWord.reading || nextWord.word)
+  if (nextWord && settings.autoPlayWord) speakJapaneseText(wordSpeech(nextWord))
 }))
 $('#listen-again').addEventListener('click', speakQuizQuestion)
 $('#quiz-home').addEventListener('click', goHome)
@@ -1362,6 +1856,17 @@ async function initialize() {
   } else $('#jpop-status').textContent = 'JPOP 가사 데이터를 불러오지 못했습니다.'
   examplesById = new Map<number, Example[]>()
   for (const example of exampleData.items ?? []) examplesById.set(example.id, [...(examplesById.get(example.id) ?? []), example])
+  patterns = []
+  try {
+    const patternResponse = await fetch(`${import.meta.env.BASE_URL}patterns.json`, { cache: 'no-cache' })
+    const patternData = patternResponse.ok ? ((await patternResponse.json()) as PatternData) : { patterns: [] }
+    patterns = (patternData.patterns ?? []).map((item, index): Word => ({
+      id: PATTERN_ID_BASE + index + 1, word: item.pattern, reading: '', meaning: item.meaning, partOfSpeech: '', source: '문형', category: item.category, importance: null,
+    }))
+    patternData.patterns?.forEach((item, index) => {
+      if (item.example) examplesById.set(PATTERN_ID_BASE + index + 1, [{ id: PATTERN_ID_BASE + index + 1, word: item.pattern, example: item.example, meaning: item.exampleKo, spans: item.spans ?? undefined }])
+    })
+  } catch { patterns = [] }
   try {
     const stored = JSON.parse(localStorage.getItem(MARKS_KEY) ?? '{}') as Record<number, { mark: Mark | 'again' | 'perfect'; at: number }>
     marks = Object.fromEntries(Object.entries(stored).flatMap(([id, record]) => {
@@ -1369,6 +1874,14 @@ async function initialize() {
       return raw === 'hard' || raw === 'good' || raw === 'easy' ? [[Number(id), { mark: raw as Mark, at: record.at }]] : []
     }))
   } catch { marks = {} }
+  try {
+    const stored = JSON.parse(localStorage.getItem(STARS_KEY) ?? '{}') as Record<string, unknown>
+    stars = Object.fromEntries(Object.entries(stored).flatMap(([id, level]) => Number.isInteger(Number(id)) && STAR_LEVELS.includes(level as number) ? [[Number(id), level as number]] : []))
+  } catch { stars = {} }
+  try {
+    const stored = JSON.parse(localStorage.getItem(STAR_SCOPE_KEY) ?? 'null') as unknown
+    starScope = Array.isArray(stored) ? STAR_LEVELS.filter((level) => stored.includes(level)) : [...STAR_LEVELS]
+  } catch { starScope = [...STAR_LEVELS] }
   try {
     const stored = JSON.parse(localStorage.getItem(DAILY_SESSIONS_KEY) ?? '{}') as Record<string, Partial<DailySession>>
     dailySessions = Object.fromEntries(Object.entries(stored).flatMap(([key, session]) => {
@@ -1380,12 +1893,19 @@ async function initialize() {
   } catch { dailySessions = {} }
   loadGameState()
   loadQuizHistory()
+  loadRadioStats()
   loadUserSettings()
   updateMenuCounts()
   renderGameProfile()
   renderJlptDday()
+  renderAppVersion()
+  void checkForUpdate()
+  window.setInterval(() => { void checkForUpdate() }, UPDATE_CHECK_MS)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkForUpdate() })
+  renderRadioStats()
+  window.setInterval(radioTick, 1000)
   claimDailyMission('attendanceDays', 5)
-  renderDailyMissions(getDailySession().completedIds.length)
+  renderDailyMissions(learnedCount(getDailySession()))
   window.setTimeout(() => $('#opening').classList.add('opening-done'), 1400)
 }
 
