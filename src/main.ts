@@ -3,6 +3,7 @@ import { generateLocalStory } from './stories/story-generation'
 import type { GeneratedStory, StoryDifficulty, StoryGenerationRequest, StoryGenre, StoryLength, StoryWordInput } from './stories/story-generation'
 import { loadStories, persistStories, toStoredStory } from './stories/story-storage'
 import type { StoredStory } from './stories/story-storage'
+import { initScriptView, scriptViewHtml } from './scripts/script-view'
 
 type Word = {
   id: number
@@ -128,11 +129,12 @@ root.innerHTML = `
           <h2>청해 연습</h2><p class="subtitle">일본어를 귀로 익혀요.</p>
           <div class="menu-options">
             <button id="listening-radio" class="menu-option" type="button"><span>📻</span><strong>실시간 라디오</strong><small id="radio-tile-copy">NHK WORLD RADIO JAPAN 라이브</small></button>
-            <button id="listening-script" class="menu-option" type="button" disabled><span>📝</span><strong>스크립트 학습</strong><small>준비 중이에요</small></button>
+            <button id="listening-script" class="menu-option" type="button"><span>📝</span><strong>스크립트 학습</strong><small id="script-tile-copy">붙여 넣은 스크립트를 TTS로 연습</small></button>
           </div>
         </section>
       </div>
     </section>
+${scriptViewHtml}
     <section id="radio-view" class="radio-view page-view" hidden>
       <button id="radio-back" class="back-button" type="button">← 청해 연습</button>
       <div class="intro"><h1>실시간 라디오</h1><p class="subtitle">NHK WORLD RADIO JAPAN 일본어 방송을 들으며 귀를 열어요.</p></div>
@@ -241,6 +243,8 @@ const quizResult = $('#quiz-result')
 const storyView = $('#story-view')
 const jpopView = $('#jpop-view')
 const radioView = $('#radio-view')
+const scriptView = $('#script-view')
+const scripts = initScriptView({ onBack: () => showListeningMenu(), onCountChange: (count) => { $('#script-tile-copy').textContent = count ? `저장된 스크립트 ${count}개` : '붙여 넣은 스크립트를 TTS로 연습' } })
 const listeningModes = $('#listening-modes')
 const jpopLyricsPanel = $('#jpop-lyrics-panel')
 const storyCreatePanel = $('#story-create-panel')
@@ -1041,7 +1045,7 @@ function renderJpopLyrics() {
 }
 
 function showJpopPage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; radioView.hidden = true; jpopView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; radioView.hidden = true; scriptView.hidden = true; scripts.stop(); jpopView.hidden = false
   $('#jpop-status').textContent = jpopSongs.length ? '' : '표시할 가사가 없어요. 데이터 파일을 확인해 주세요.'
   renderJpopArtistOptions(); renderJpopSongOptions(); setActiveNav('nav-home')
 }
@@ -1698,14 +1702,19 @@ function pauseRadio() {
 }
 
 function showRadioPage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; scriptView.hidden = true; scripts.stop(); radioView.hidden = false
   setActiveNav('nav-home'); renderRadioStats()
+}
+
+function showScriptPage() {
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = false
+  setActiveNav('nav-home'); void scripts.show()
 }
 
 function showListeningMenu() { goHome(); showHomeSubview('listening') }
 
 function goHome() {
-  home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true
+  home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; scripts.stop()
   homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true; listeningModes.hidden = true
   homeGoal.hidden = false; learningDashboard.hidden = false
   setActiveNav('nav-home')
@@ -1723,12 +1732,12 @@ function setActiveNav(id: string) {
 }
 
 function showScopePage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scopeView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; scripts.stop(); scopeView.hidden = false
   renderScopeOptions(); setActiveNav('nav-scope')
 }
 
 function showSettingsPage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; settingsView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; scripts.stop(); settingsView.hidden = false
   setActiveNav('nav-settings')
 }
 
@@ -1739,6 +1748,7 @@ $('#tile-jpop').addEventListener('click', showJpopPage)
 $('#update-banner-reload').addEventListener('click', reloadForUpdate)
 $('#tile-listening').addEventListener('click', () => showHomeSubview('listening'))
 $('#listening-radio').addEventListener('click', showRadioPage)
+$('#listening-script').addEventListener('click', showScriptPage)
 $('#radio-back').addEventListener('click', showListeningMenu)
 $('#radio-toggle').addEventListener('click', () => { if (radioState === 'playing' || radioState === 'buffering' || radioState === 'loading') pauseRadio(); else void startRadio() })
 window.addEventListener('pagehide', saveRadioStats)
@@ -1894,6 +1904,7 @@ async function initialize() {
   loadGameState()
   loadQuizHistory()
   loadRadioStats()
+  void scripts.preload()
   loadUserSettings()
   updateMenuCounts()
   renderGameProfile()

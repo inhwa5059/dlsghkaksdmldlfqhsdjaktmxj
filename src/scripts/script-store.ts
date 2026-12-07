@@ -1,0 +1,152 @@
+// 청해 스크립트 저장소: IndexedDB 저장, 문장 분리, JSON 백업/복원
+
+export type ScriptLevel = 'N3' | 'N2' | 'N1'
+export type ScriptStatus = 'new' | 'learning' | 'done'
+export type ScriptRecord = {
+  id: string
+  title: string
+  level: ScriptLevel
+  topic: string
+  sourceUrl: string
+  originalText: string
+  sentences: string[]
+  createdAt: string // 등록일(자동)
+  status: ScriptStatus // 학습 상태: 미학습 / 학습 중 / 학습 완료
+  lastStudiedAt: string | null // 최근 학습일
+  completions: string[] // 학습 완료 이력(완료 처리한 시각들)
+}
+
+export const SCRIPT_LEVELS: ScriptLevel[] = ['N3', 'N2', 'N1']
+export const SCRIPT_MAX_CHARS = 30000
+export const SCRIPT_MAX_SENTENCES = 2000
+
+const DB_NAME = 'iinwha-jlpt'
+const STORE = 'scripts'
+let dbPromise: Promise<IDBDatabase> | null = null
+
+function openDb(): Promise<IDBDatabase> {
+  dbPromise ??= new Promise<IDBDatabase>((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB를 사용할 수 없는 브라우저예요.')); return }
+    const request = indexedDB.open(DB_NAME, 1)
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE, { keyPath: 'id' })
+    }
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => { dbPromise = null; reject(request.error ?? new Error('IndexedDB를 열지 못했어요.')) }
+    request.onblocked = () => { dbPromise = null; reject(new Error('다른 탭에서 데이터베이스를 사용 중이에요. 다른 탭을 닫고 다시 시도해 주세요.')) }
+  })
+  return dbPromise
+}
+
+function transactionDone(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error ?? new Error('저장하지 못했어요.'))
+    tx.onabort = () => reject(tx.error ?? new Error('저장이 취소됐어요. 저장 공간을 확인해 주세요.'))
+  })
+}
+
+export async function loadAllScripts(): Promise<ScriptRecord[]> {
+  const db = await openDb()
+  const rows = await new Promise<unknown[]>((resolve, reject) => {
+    const request = db.transaction(STORE, 'readonly').objectStore(STORE).getAll()
+    request.onsuccess = () => resolve(request.result as unknown[])
+    request.onerror = () => reject(request.error)
+  })
+  return rows.map(sanitizeScript).filter((item): item is ScriptRecord => item !== null)
+}
+
+export async function putScripts(records: ScriptRecord[]): Promise<void> {
+  const db = await openDb()
+  const tx = db.transaction(STORE, 'readwrite')
+  for (const record of records) tx.objectStore(STORE).put(record)
+  await transactionDone(tx)
+}
+
+export async function deleteScript(id: string): Promise<void> {
+  const db = await openDb()
+  const tx = db.transaction(STORE, 'readwrite')
+  tx.objectStore(STORE).delete(id)
+  await transactionDone(tx)
+}
+
+/** 브라우저가 저장 공간을 임의로 비우지 않도록 요청한다(지원하지 않으면 무시). */
+export function requestPersistentStorage() {
+  try { void navigator.storage?.persist?.() } catch { /* 지원하지 않는 브라우저 */ }
+}
+
+export function newScriptId() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+/** 붙여 넣은 글의 줄바꿈·공백을 정리한다. */
+export function normalizeScriptText(raw: string) {
+  return raw.replace(/\r\n?/g, '\n').replace(/[ \t　]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+const CLOSERS = '」』）)］】'
+const SENTENCE_PATTERN = new RegExp(`[^。！？!?]+[。！？!?]*[${CLOSERS}]*|[。！？!?]+[${CLOSERS}]*`, 'g')
+// 닫는 따옴표 뒤에 바로 이어지는 '〜と言った' 같은 꼬리는 앞 문장에 붙인다
+const TAIL_PATTERN = /^(と|って|という|といって|とか|とも|など)/
+
+/** 원문을 문장 단위로 나눈다. 줄바꿈과 。！？ 를 경계로 하고, 대화문 뒤의 꼬리 표현은 앞 문장에 붙인다. */
+export function splitIntoSentences(text: string): string[] {
+  const result: string[] = []
+  for (const line of normalizeScriptText(text).split('\n')) {
+    const pieces = (line.match(SENTENCE_PATTERN) ?? []).map((piece) => piece.trim()).filter(Boolean)
+    pieces.forEach((piece, index) => {
+      const previous = result[result.length - 1]
+      if (index > 0 && previous && TAIL_PATTERN.test(piece) && new RegExp(`[${CLOSERS}]$`).test(previous)) result[result.length - 1] = previous + piece
+      else result.push(piece)
+    })
+  }
+  return result
+}
+
+function cleanText(value: unknown, max: number) { return typeof value === 'string' ? value.trim().slice(0, max) : '' }
+function isoOrNull(value: unknown) {
+  if (typeof value !== 'string') return null
+  const time = Date.parse(value)
+  return Number.isNaN(time) ? null : new Date(time).toISOString()
+}
+
+/** 저장소/백업 파일에서 읽은 값을 검증해 올바른 형태로 만든다. 쓸 수 없는 항목은 null. */
+export function sanitizeScript(raw: unknown): ScriptRecord | null {
+  if (!raw || typeof raw !== 'object') return null
+  const item = raw as Record<string, unknown>
+  const originalText = typeof item.originalText === 'string' ? normalizeScriptText(item.originalText) : ''
+  if (originalText.length > SCRIPT_MAX_CHARS) return null
+  const listed = Array.isArray(item.sentences) ? item.sentences.filter((value): value is string => typeof value === 'string').map((value) => value.trim()).filter(Boolean) : []
+  const sentences = (listed.length ? listed : splitIntoSentences(originalText)).slice(0, SCRIPT_MAX_SENTENCES)
+  if (!sentences.length) return null
+  const level = SCRIPT_LEVELS.includes(item.level as ScriptLevel) ? (item.level as ScriptLevel) : 'N2'
+  const status: ScriptStatus = item.status === 'learning' || item.status === 'done' ? item.status : 'new'
+  const completions = Array.isArray(item.completions) ? item.completions.map(isoOrNull).filter((value): value is string => value !== null).slice(-200) : []
+  return {
+    id: typeof item.id === 'string' && item.id.trim() && item.id.length <= 64 ? item.id.trim() : newScriptId(),
+    title: cleanText(item.title, 80) || '제목 없음',
+    level,
+    topic: cleanText(item.topic, 40),
+    sourceUrl: cleanText(item.sourceUrl, 500),
+    originalText: originalText || sentences.join('\n'),
+    sentences,
+    createdAt: isoOrNull(item.createdAt) ?? new Date().toISOString(),
+    status,
+    lastStudiedAt: isoOrNull(item.lastStudiedAt),
+    completions,
+  }
+}
+
+export function createBackup(scripts: ScriptRecord[]) {
+  return JSON.stringify({ app: 'iinwha-jlpt', type: 'scripts-backup', version: 1, exportedAt: new Date().toISOString(), scripts }, null, 2)
+}
+
+/** JSON 백업 파일을 읽는다. 형식이 맞지 않으면 예외를 던지고, 쓸 수 없는 항목은 skipped로 센다. */
+export function parseBackup(json: string): { scripts: ScriptRecord[]; skipped: number } {
+  const data = JSON.parse(json) as unknown
+  const list = Array.isArray(data) ? data : (data && typeof data === 'object' ? (data as { scripts?: unknown }).scripts : undefined)
+  if (!Array.isArray(list)) throw new Error('스크립트 백업 파일이 아니에요.')
+  if (data && !Array.isArray(data) && typeof (data as { type?: unknown }).type === 'string' && (data as { type: string }).type !== 'scripts-backup') throw new Error('스크립트 백업 파일이 아니에요.')
+  const scripts = list.map(sanitizeScript).filter((item): item is ScriptRecord => item !== null)
+  return { scripts, skipped: list.length - scripts.length }
+}
