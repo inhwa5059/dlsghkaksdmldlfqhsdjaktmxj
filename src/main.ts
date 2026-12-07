@@ -28,6 +28,11 @@ type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; darkMode:
 type QuizHistoryEntry = { id: string; mode: QuizMode; completedAt: string; score: number; total: number }
 type GameState = { totalXp: number; attendanceDays: string[]; wordMissionDays: string[]; quizMissionDays: string[]; patternMissionDays: string[]; quizAnswersByDay: Record<string, number> }
 type PatternData = { version?: number; patterns: Array<{ pattern: string; meaning: string; example: string; exampleKo: string; category: string; spans: number[][] | null }> }
+type RadioState = 'idle' | 'loading' | 'playing' | 'buffering' | 'paused' | 'error'
+type RadioStats = { byDay: Record<string, number>; totalSeconds: number; xpBlocks: number }
+type HlsErrorData = { fatal?: boolean; type?: string; details?: string }
+type HlsInstance = { loadSource(url: string): void; attachMedia(media: HTMLMediaElement): void; on(event: string, handler: (event: string, data: HlsErrorData) => void): void; startLoad(): void; recoverMediaError(): void; destroy(): void }
+type HlsConstructor = { new (config?: Record<string, unknown>): HlsInstance; isSupported(): boolean; Events: { ERROR: string }; ErrorTypes: { NETWORK_ERROR: string; MEDIA_ERROR: string } }
 type JpopSong = { id: string; artist: string; title: string; lyrics: string[] }
 type JpopData = { version?: number; songs: JpopSong[] }
 
@@ -40,6 +45,11 @@ const QUIZ_HISTORY_KEY = 'iinwha-jlpt.quiz-history.v1'
 const GAME_STATE_KEY = 'iinwha-jlpt.game-state.v1'
 const STARS_KEY = 'iinwha-jlpt.stars.v1'
 const STAR_SCOPE_KEY = 'iinwha-jlpt.star-scope.v1'
+const RADIO_STATS_KEY = 'iinwha-jlpt.radio-stats.v1'
+const RADIO_URL = 'https://masterpl.his.nhkworld.jp/hls/r1/live/master.m3u8' // NHK WORLD RADIO JAPAN 일본어 라이브(HLS)
+const HLS_JS_URL = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js' // HLS를 직접 재생하지 못하는 브라우저(Chrome 데스크톱 등)에서만 불러온다
+const RADIO_XP_SECONDS = 600 // 청취 10분마다
+const RADIO_XP = 5 // 경험치 +5
 const delays: Record<Mark, number> = { hard: 10 * 60_000, good: 24 * 60 * 60_000, easy: 7 * 24 * 60 * 60_000 }
 const WORD_GOAL = 30 // 하루 단어 학습 목표 개수
 const QUIZ_GOAL = 50 // 하루 퀴즈 목표 문제 수
@@ -74,7 +84,7 @@ root.innerHTML = `
   </section>
   <main class="shell">
     <header class="topbar"><a class="brand" href="./"><span class="brand-mark">日</span> 이인화의 JLPT</a><div class="topbar-actions"><button id="level-trigger" class="level-trigger" type="button" aria-label="레벨과 경험치 확인" aria-haspopup="dialog"><span id="level-trigger-title">Lv. 1 초보</span><span class="mini-xp-track"><i id="level-trigger-fill"></i></span><small id="level-trigger-xp">0 / 50 XP</small></button><img class="header-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /></div></header>
-    <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /><h2 id="level-dialog-title">레벨 1 · 초보</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 ${WORD_GOAL}개 학습하기 <b>+${GOAL_XP} XP</b></p><p>퀴즈 ${QUIZ_GOAL}문제 풀기 <b>+${GOAL_XP} XP</b></p><p>문형 ${PATTERN_GOAL}개 학습하기 <b>+${PATTERN_XP} XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p><p>S 등급 보너스 <b>퀴즈 XP +100%</b></p><p>A 등급 보너스 <b>퀴즈 XP +50%</b></p><p>문맥구성 고난이도 <b>XP ±2배</b></p></section></dialog>
+    <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /><h2 id="level-dialog-title">레벨 1 · 초보</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 ${WORD_GOAL}개 학습하기 <b>+${GOAL_XP} XP</b></p><p>퀴즈 ${QUIZ_GOAL}문제 풀기 <b>+${GOAL_XP} XP</b></p><p>문형 ${PATTERN_GOAL}개 학습하기 <b>+${PATTERN_XP} XP</b></p><p>라디오 10분 청취 <b>+${RADIO_XP} XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p><p>S 등급 보너스 <b>퀴즈 XP +100%</b></p><p>A 등급 보너스 <b>퀴즈 XP +50%</b></p><p>문맥구성 고난이도 <b>XP ±2배</b></p></section></dialog>
     <section id="home" class="home-view">
       <section id="daily-goal" class="daily-goal" aria-label="오늘의 학습 목표"><div class="goal-heading"><h2>오늘의 학습 목표</h2><span id="goal-count">0 / ${WORD_GOAL}개</span></div><div id="goal-track" class="goal-track" role="progressbar" aria-label="오늘 학습한 단어" aria-valuemin="0" aria-valuemax="${WORD_GOAL}" aria-valuenow="0"><span id="goal-fill"></span></div><p id="goal-caption">오늘의 단어를 학습해 목표를 채워 보세요.</p><div id="daily-missions" class="daily-missions" aria-label="오늘의 미션"></div></section>
       <div id="home-menu">
@@ -84,6 +94,7 @@ root.innerHTML = `
           <button id="tile-quiz" class="home-tile tile-quiz" type="button"><span class="tile-icon">✦</span><span class="tile-title">퀴즈 도전</span><small>100점에 도전</small></button>
           <button id="tile-review" class="home-tile tile-review" type="button"><span class="tile-icon">↻</span><span class="tile-title">복습 세션</span><small id="review-tile-copy">복습할 단어 불러오는 중</small></button>
           <button id="tile-jpop" class="home-tile tile-jpop" type="button"><span class="tile-icon">♫</span><span class="tile-title">JPOP</span><small>가사 읽기</small></button>
+          <button id="tile-listening" class="home-tile tile-listening" type="button"><span class="tile-icon">🎧</span><span class="tile-title">청해 연습</span><small id="listening-tile-copy">라디오 · 스크립트</small></button>
         </div>
       </div>
       <section id="learning-dashboard" class="learning-dashboard"><div class="dashboard-heading"><h2>이번 주 학습 기록</h2><button id="learned-summary-toggle" type="button" aria-expanded="false">학습한 단어 <strong id="learned-total">0개</strong>⌄</button></div><div id="weekly-chart" class="weekly-chart" aria-label="이번 주 요일별 학습 단어 수"></div><section id="daily-history" class="history-panel" hidden><div id="daily-history-list" class="history-list"></div></section><div class="dashboard-heading month-heading"><h2>이번 달 학습 기록</h2><span id="month-total" class="month-total"></span></div><div class="calendar-month-nav"><button id="calendar-prev" type="button" aria-label="이전 달">‹</button><h3 id="calendar-title"></h3><button id="calendar-next" type="button" aria-label="다음 달">›</button></div><div class="calendar-weekdays" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div id="daily-calendar-grid" class="daily-calendar-grid" aria-label="날짜별 학습한 단어 수"></div><div class="dashboard-heading recent-heading"><h2>최근 퀴즈</h2><button id="quiz-summary-toggle" type="button" aria-expanded="false">전체 기록⌄</button></div><div id="dashboard-recent-quizzes" class="dashboard-recent-quizzes"></div><section id="quiz-history" class="history-panel" hidden><div id="recent-quiz-history" class="history-list"></div></section></section>
@@ -110,7 +121,30 @@ root.innerHTML = `
             <button id="review-star" class="menu-option" type="button"><span>★</span><strong>필수 암기</strong><small id="star-review-copy">별점을 준 단어·문형</small></button>
           </div>
         </section>
+        <section id="listening-modes" class="menu-panel" hidden>
+          <h2>청해 연습</h2><p class="subtitle">일본어를 귀로 익혀요.</p>
+          <div class="menu-options">
+            <button id="listening-radio" class="menu-option" type="button"><span>📻</span><strong>실시간 라디오</strong><small id="radio-tile-copy">NHK WORLD RADIO JAPAN 라이브</small></button>
+            <button id="listening-script" class="menu-option" type="button" disabled><span>📝</span><strong>스크립트 학습</strong><small>준비 중이에요</small></button>
+          </div>
+        </section>
       </div>
+    </section>
+    <section id="radio-view" class="radio-view page-view" hidden>
+      <button id="radio-back" class="back-button" type="button">← 청해 연습</button>
+      <div class="intro"><h1>실시간 라디오</h1><p class="subtitle">NHK WORLD RADIO JAPAN 일본어 방송을 들으며 귀를 열어요.</p></div>
+      <section class="radio-player" aria-label="라디오 플레이어">
+        <div class="radio-status-row"><span id="radio-dot" class="radio-dot" aria-hidden="true"></span><strong id="radio-status" aria-live="polite">정지됨</strong></div>
+        <button id="radio-toggle" class="radio-toggle" type="button">▶ 재생</button>
+        <p id="radio-error" class="radio-error" role="alert" hidden></p>
+        <div class="radio-next"><div id="radio-progress" class="radio-progress" role="progressbar" aria-label="다음 경험치까지 청취 시간" aria-valuemin="0" aria-valuemax="${RADIO_XP_SECONDS}" aria-valuenow="0"><span id="radio-progress-fill"></span></div><small id="radio-progress-text"></small></div>
+        <p id="radio-xp-note" class="radio-xp-note" aria-live="polite"></p>
+      </section>
+      <section class="radio-stats" aria-label="청취 시간 통계"><h2>청취 시간</h2>
+        <div class="radio-stat-grid"><div><small>오늘</small><strong id="radio-stat-today">0초</strong></div><div><small>이번 주</small><strong id="radio-stat-week">0초</strong></div><div><small>누적</small><strong id="radio-stat-total">0초</strong></div></div>
+        <p class="radio-note">실제로 소리가 재생된 시간만 집계해요. 일시정지·버퍼링·오류로 멈춘 시간은 빠지고, 10분이 안 된 시간은 다음 청취에 이어서 쌓여요. 일시정지 후 다시 재생하면 현재 방송에 바로 연결돼요.</p>
+        <p class="radio-note">방송 제공: NHK WORLD-JAPAN</p>
+      </section>
     </section>
     <section id="jpop-view" class="jpop-view page-view" hidden>
       <button id="jpop-home" class="back-button" type="button">← 메인 메뉴</button>
@@ -201,6 +235,8 @@ const quizPlay = $('#quiz-play')
 const quizResult = $('#quiz-result')
 const storyView = $('#story-view')
 const jpopView = $('#jpop-view')
+const radioView = $('#radio-view')
+const listeningModes = $('#listening-modes')
 const jpopLyricsPanel = $('#jpop-lyrics-panel')
 const storyCreatePanel = $('#story-create-panel')
 const storyListPanel = $('#story-list-panel')
@@ -740,7 +776,7 @@ function saveQuizResult() {
 }
 
 function resetLearningData(kind: 'marks' | 'daily' | 'quiz' | 'all') {
-  const labels = { marks: '단어 학습 데이터', daily: '날짜별 단어 학습 기록', quiz: '퀴즈 이력', all: '전체 학습 데이터, 별점과 경험치' }
+  const labels = { marks: '단어 학습 데이터', daily: '날짜별 단어 학습 기록', quiz: '퀴즈 이력', all: '전체 학습 데이터, 별점, 청취 기록과 경험치' }
   if (!window.confirm(`${labels[kind]}을(를) 초기화할까요? 이 작업은 되돌릴 수 없습니다.`)) return
   if (kind === 'marks' || kind === 'all') { marks = {}; localStorage.removeItem(MARKS_KEY) }
   if (kind === 'daily' || kind === 'all') { dailySessions = {}; localStorage.removeItem(DAILY_SESSIONS_KEY) }
@@ -749,6 +785,7 @@ function resetLearningData(kind: 'marks' | 'daily' | 'quiz' | 'all') {
     gameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], patternMissionDays: [], quizAnswersByDay: {} }
     localStorage.removeItem(GAME_STATE_KEY)
     stars = {}; localStorage.removeItem(STARS_KEY); renderStarScopeOptions()
+    radioStats = emptyRadioStats(); localStorage.removeItem(RADIO_STATS_KEY); renderRadioStats()
     savedStories = []; persistStories(savedStories)
   }
   saveMarks(); saveDailySessions(); saveGameState(); updateMenuCounts(); renderGameProfile()
@@ -968,7 +1005,7 @@ function renderJpopLyrics() {
 }
 
 function showJpopPage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; radioView.hidden = true; jpopView.hidden = false
   $('#jpop-status').textContent = jpopSongs.length ? '' : '표시할 가사가 없어요. 데이터 파일을 확인해 주세요.'
   renderJpopArtistOptions(); renderJpopSongOptions(); setActiveNav('nav-home')
 }
@@ -1030,13 +1067,14 @@ function renderMonthlyCalendar() {
   dailyCalendarGrid.replaceChildren(...blanks, ...cells)
 }
 
-function showHomeSubview(view: 'quiz' | 'review') {
+function showHomeSubview(view: 'quiz' | 'review' | 'listening') {
   homeMenu.hidden = true
   homeGoal.hidden = true
   learningDashboard.hidden = true
   homeSubview.hidden = false
   quizModes.hidden = view !== 'quiz'
   reviewModes.hidden = view !== 'review'
+  listeningModes.hidden = view !== 'listening'
 }
 
 function renderCard() {
@@ -1413,9 +1451,226 @@ function quizOptionLabel(word: Word, mode: QuizMode) {
   return word.meaning
 }
 
+// ---------- 청해 연습: 실시간 라디오 ----------
+let radioStats: RadioStats = { byDay: {}, totalSeconds: 0, xpBlocks: 0 }
+let radioState: RadioState = 'idle'
+let radioAudio: HTMLAudioElement | null = null
+let radioHls: HlsInstance | null = null
+let radioMode: 'native' | 'hls' | null = null
+let radioForceHls = false // 직접 재생(네이티브 HLS)이 실패하면 hls.js로 다시 시도한다
+let radioRetries = 0
+let radioAttempt = 0 // 재생 시도 번호: 대체 재생으로 넘어간 뒤 도착하는 이전 시도의 오류는 무시한다
+let radioLastWall = 0
+let radioLastTime = 0
+let radioLastSave = 0
+let radioXpNoteTimer = 0
+let hlsLoader: Promise<HlsConstructor> | null = null
+
+function emptyRadioStats(): RadioStats { return { byDay: {}, totalSeconds: 0, xpBlocks: 0 } }
+
+function saveRadioStats() {
+  radioLastSave = Date.now()
+  try { localStorage.setItem(RADIO_STATS_KEY, JSON.stringify(radioStats)) } catch { $('#status').textContent = '청취 기록을 저장하지 못했습니다.' }
+}
+
+function loadRadioStats() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(RADIO_STATS_KEY) ?? 'null') as Partial<RadioStats> | null
+    const byDay = Object.fromEntries(Object.entries(saved?.byDay ?? {}).filter(([key, value]) => /^\d{4}-\d{2}-\d{2}$/.test(key) && typeof value === 'number' && Number.isFinite(value) && value > 0))
+    const total = typeof saved?.totalSeconds === 'number' && Number.isFinite(saved.totalSeconds) ? Math.max(0, saved.totalSeconds) : 0
+    const blocks = typeof saved?.xpBlocks === 'number' && Number.isFinite(saved.xpBlocks) ? Math.max(0, Math.floor(saved.xpBlocks)) : Math.floor(total / RADIO_XP_SECONDS)
+    radioStats = { byDay: byDay as Record<string, number>, totalSeconds: total, xpBlocks: Math.min(blocks, Math.floor(total / RADIO_XP_SECONDS)) }
+  } catch { radioStats = emptyRadioStats() }
+}
+
+function formatDuration(totalSeconds: number) {
+  const seconds = Math.floor(totalSeconds)
+  const hours = Math.floor(seconds / 3600); const minutes = Math.floor(seconds % 3600 / 60); const rest = seconds % 60
+  return hours > 0 ? `${hours}시간 ${minutes}분` : minutes > 0 ? `${minutes}분 ${rest}초` : `${rest}초`
+}
+
+function radioWeekSeconds() {
+  const today = new Date()
+  const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7))
+  let sum = 0
+  for (let index = 0; index < 7; index++) { const day = new Date(monday); day.setDate(monday.getDate() + index); sum += radioStats.byDay[localDateKey(day)] ?? 0 }
+  return sum
+}
+
+function renderRadioStats() {
+  const today = radioStats.byDay[localDateKey()] ?? 0
+  $('#radio-tile-copy').textContent = `오늘 ${formatDuration(today)} 청취`
+  if (radioView.hidden) return
+  $('#radio-stat-today').textContent = formatDuration(today)
+  $('#radio-stat-week').textContent = formatDuration(radioWeekSeconds())
+  $('#radio-stat-total').textContent = formatDuration(radioStats.totalSeconds)
+  const remainder = radioStats.totalSeconds % RADIO_XP_SECONDS
+  $('#radio-progress-fill').style.width = `${remainder / RADIO_XP_SECONDS * 100}%`
+  $('#radio-progress').setAttribute('aria-valuenow', String(Math.floor(remainder)))
+  $('#radio-progress-text').textContent = `다음 +${RADIO_XP} XP까지 ${formatDuration(RADIO_XP_SECONDS - remainder)} (${formatDuration(remainder)} / 10분)`
+}
+
+/** 실제로 재생된 시간(초)을 오늘 기록과 누적에 더하고, 누적 10분마다 경험치를 준다. 10분 미만 잔여분은 날짜가 바뀌어도 이어서 쌓인다. */
+function addRadioSeconds(seconds: number) {
+  const key = localDateKey()
+  radioStats.byDay[key] = (radioStats.byDay[key] ?? 0) + seconds
+  radioStats.totalSeconds += seconds
+  const earned = Math.floor(radioStats.totalSeconds / RADIO_XP_SECONDS)
+  if (earned > radioStats.xpBlocks) {
+    const xp = (earned - radioStats.xpBlocks) * RADIO_XP
+    radioStats.xpBlocks = earned
+    saveRadioStats(); awardXp(xp)
+    const note = $('#radio-xp-note'); note.textContent = `🎧 10분 청취 완료! +${xp} XP`
+    window.clearTimeout(radioXpNoteTimer); radioXpNoteTimer = window.setTimeout(() => { note.textContent = '' }, 6000)
+  } else if (Date.now() - radioLastSave > 5000) saveRadioStats()
+}
+
+/** 1초마다 호출: 오디오의 재생 위치가 실제로 흐른 만큼만 청취 시간으로 센다(일시정지·버퍼링·오류·되감기/건너뛰기는 제외). */
+function radioTick() {
+  const audio = radioAudio
+  const now = performance.now()
+  const flowing = Boolean(audio) && (radioState === 'playing' || radioState === 'buffering') && !audio!.paused && !audio!.ended && audio!.readyState >= 3
+  if (flowing && radioLastWall > 0) {
+    const wall = (now - radioLastWall) / 1000
+    const played = audio!.currentTime - radioLastTime
+    if (played > 0 && played <= wall + 0.75) addRadioSeconds(Math.min(played, wall))
+  }
+  // 브라우저가 stalled 등을 잘못 알려도 실제로 재생 위치가 흐르면 '재생 중'으로 바로잡는다.
+  if (radioState === 'buffering' && flowing && audio!.currentTime > radioLastTime) setRadioState('playing')
+  else if ((radioState === 'playing' || radioState === 'buffering') && audio?.paused) setRadioState('paused') // 이벤트 없이 멈춘 경우(표시와 실제 상태를 맞춘다)
+  radioLastWall = now
+  radioLastTime = audio?.currentTime ?? 0
+  renderRadioStats()
+}
+
+function setRadioState(state: RadioState, message = '') {
+  radioState = state
+  const labels: Record<RadioState, string> = { idle: '정지됨', loading: '연결 중…', playing: '재생 중 · LIVE', buffering: '버퍼링 중…', paused: '일시정지', error: '오류' }
+  $('#radio-status').textContent = labels[state]
+  $('#radio-dot').className = `radio-dot is-${state}`
+  const active = state === 'playing' || state === 'buffering' || state === 'loading'
+  const toggle = $('#radio-toggle') as HTMLButtonElement
+  toggle.textContent = active ? '⏸ 일시정지' : state === 'error' ? '↻ 다시 시도' : '▶ 재생'
+  toggle.setAttribute('aria-pressed', String(active))
+  const error = $('#radio-error'); error.textContent = state === 'error' ? message : ''; error.hidden = state !== 'error'
+  $('#listening-tile-copy').textContent = state === 'playing' || state === 'buffering' ? '● 라디오 재생 중' : '라디오 · 스크립트'
+  if (state !== 'playing' && state !== 'buffering') radioLastWall = 0
+  if (state === 'paused' || state === 'error' || state === 'idle') saveRadioStats()
+}
+
+function loadHlsJs(): Promise<HlsConstructor> {
+  const existing = (window as unknown as { Hls?: HlsConstructor }).Hls
+  if (existing) return Promise.resolve(existing)
+  hlsLoader ??= new Promise<HlsConstructor>((resolve, reject) => {
+    const script = document.createElement('script'); script.src = HLS_JS_URL; script.async = true
+    script.onload = () => { const loaded = (window as unknown as { Hls?: HlsConstructor }).Hls; if (loaded) resolve(loaded); else reject(new Error('HLS_LOAD')) }
+    script.onerror = () => { hlsLoader = null; script.remove(); reject(new Error('HLS_LOAD')) }
+    document.head.append(script)
+  })
+  return hlsLoader
+}
+
+function teardownRadioStream() {
+  radioHls?.destroy(); radioHls = null
+  if (radioAudio) { radioAudio.removeAttribute('src'); radioAudio.load() }
+  radioMode = null
+}
+
+/** 브라우저의 직접 HLS 재생이 연결 단계에서 실패하면 hls.js 대체 재생으로 한 번 다시 시도한다. */
+function retryRadioWithHls() {
+  if (radioMode !== 'native' || radioForceHls || radioState !== 'loading') return false
+  radioForceHls = true; void startRadio()
+  return true
+}
+
+function failRadio(reason: unknown) {
+  const name = reason instanceof Error || reason instanceof DOMException ? reason.name : ''
+  const text = reason instanceof Error ? reason.message : String(reason ?? '')
+  if (name === 'AbortError') return // 재생을 시작하던 중 일시정지/재시작해서 생긴 정상적인 중단
+  if (name !== 'NotAllowedError' && retryRadioWithHls()) return
+  const mediaCode = radioAudio?.error?.code
+  const message = name === 'NotAllowedError' ? '브라우저가 재생을 막았어요. 재생 버튼을 한 번 더 눌러 주세요.'
+    : text === 'HLS_LOAD' ? '이 브라우저는 HLS를 직접 재생하지 못하고, 대체 재생 모듈도 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.'
+    : text === 'HLS_UNSUPPORTED' ? '이 브라우저에서는 HLS 라디오를 재생할 수 없어요. 최신 Chrome·Edge·Safari·Firefox에서 열어 주세요.'
+    : text.startsWith('HLS_FATAL') ? `방송에 연결하지 못했어요. 네트워크 상태를 확인하고 잠시 뒤 다시 시도해 주세요. (${text.replace('HLS_FATAL:', '').trim()})`
+    : mediaCode === 2 ? '네트워크 오류로 방송이 끊겼어요. 연결을 확인하고 다시 시도해 주세요.'
+    : mediaCode === 3 ? '방송 오디오를 해석하지 못했어요. 다시 시도해 주세요.'
+    : mediaCode === 4 ? '이 브라우저에서 방송 형식을 재생할 수 없어요.'
+    : '라디오를 재생하지 못했어요. 잠시 뒤 다시 시도해 주세요.'
+  teardownRadioStream()
+  setRadioState('error', message)
+}
+
+function getRadioAudio() {
+  if (radioAudio) return radioAudio
+  const audio = new Audio(); audio.preload = 'none'
+  audio.addEventListener('playing', () => { radioRetries = 0; radioLastWall = performance.now(); radioLastTime = audio.currentTime; setRadioState('playing') })
+  audio.addEventListener('waiting', () => { if (radioState === 'playing') setRadioState('buffering') })
+  audio.addEventListener('pause', () => { if (radioState === 'playing' || radioState === 'buffering' || radioState === 'loading') setRadioState('paused') })
+  audio.addEventListener('ended', () => failRadio(new Error('방송이 끝났어요')))
+  audio.addEventListener('error', () => {
+    if (!audio.getAttribute('src')) return // 일시정지하며 소스를 비울 때 나는 이벤트
+    failRadio(audio.error)
+  })
+  radioAudio = audio
+  return audio
+}
+
+async function attachRadioSource(audio: HTMLAudioElement) {
+  if (!radioForceHls && audio.canPlayType('application/vnd.apple.mpegurl') !== '') { // Safari·iOS·일부 Android: HLS 직접 재생
+    radioMode = 'native'; audio.src = RADIO_URL; return
+  }
+  const Hls = await loadHlsJs()
+  if (!Hls.isSupported()) throw new Error('HLS_UNSUPPORTED')
+  radioMode = 'hls'
+  const hls = new Hls({ lowLatencyMode: false }); radioHls = hls
+  hls.on(Hls.Events.ERROR, (_event, data) => {
+    if (!data.fatal || hls !== radioHls) return
+    if (radioRetries < 3 && data.type === Hls.ErrorTypes.NETWORK_ERROR) { radioRetries++; setRadioState('buffering'); hls.startLoad(); return }
+    if (radioRetries < 3 && data.type === Hls.ErrorTypes.MEDIA_ERROR) { radioRetries++; hls.recoverMediaError(); return }
+    failRadio(new Error(`HLS_FATAL:${data.details ?? data.type ?? ''}`))
+  })
+  hls.loadSource(RADIO_URL); hls.attachMedia(audio)
+}
+
+async function startRadio() {
+  const audio = getRadioAudio()
+  radioRetries = 0
+  const attempt = ++radioAttempt
+  teardownRadioStream() // 일시정지 후 재생하면 멈춘 지점이 아니라 현재 방송(라이브)에 다시 연결한다
+  setRadioState('loading')
+  try {
+    await attachRadioSource(audio)
+    if (attempt !== radioAttempt || radioState !== 'loading') return // 연결 중에 일시정지했거나 다른 시도로 넘어간 경우
+    if ('mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({ title: 'NHK WORLD RADIO JAPAN', artist: '실시간 라디오', album: '이인화의 JLPT' })
+        navigator.mediaSession.setActionHandler('play', () => { void startRadio() })
+        navigator.mediaSession.setActionHandler('pause', pauseRadio)
+      } catch { /* 일부 브라우저는 미디어 세션 일부 기능을 지원하지 않는다 */ }
+    }
+    await audio.play()
+  } catch (error) { if (attempt === radioAttempt) failRadio(error) }
+}
+
+function pauseRadio() {
+  radioAttempt++
+  radioAudio?.pause()
+  teardownRadioStream()
+  setRadioState('paused')
+}
+
+function showRadioPage() {
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = false
+  setActiveNav('nav-home'); renderRadioStats()
+}
+
+function showListeningMenu() { goHome(); showHomeSubview('listening') }
+
 function goHome() {
-  home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true
-  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true
+  home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true
+  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true; listeningModes.hidden = true
   homeGoal.hidden = false; learningDashboard.hidden = false
   setActiveNav('nav-home')
   const now = new Date(); calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1)
@@ -1432,12 +1687,12 @@ function setActiveNav(id: string) {
 }
 
 function showScopePage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; scopeView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scopeView.hidden = false
   renderScopeOptions(); setActiveNav('nav-scope')
 }
 
 function showSettingsPage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; storyView.hidden = true; jpopView.hidden = true; settingsView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; settingsView.hidden = false
   setActiveNav('nav-settings')
 }
 
@@ -1445,6 +1700,12 @@ $('#nav-home').addEventListener('click', goHome)
 $('#nav-scope').addEventListener('click', showScopePage)
 $('#nav-settings').addEventListener('click', showSettingsPage)
 $('#tile-jpop').addEventListener('click', showJpopPage)
+$('#tile-listening').addEventListener('click', () => showHomeSubview('listening'))
+$('#listening-radio').addEventListener('click', showRadioPage)
+$('#radio-back').addEventListener('click', showListeningMenu)
+$('#radio-toggle').addEventListener('click', () => { if (radioState === 'playing' || radioState === 'buffering' || radioState === 'loading') pauseRadio(); else void startRadio() })
+window.addEventListener('pagehide', saveRadioStats)
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveRadioStats() })
 $('#jpop-home').addEventListener('click', goHome)
 $('#jpop-artist').addEventListener('change', renderJpopSongOptions)
 $('#jpop-song').addEventListener('change', renderJpopLyrics)
@@ -1595,10 +1856,13 @@ async function initialize() {
   } catch { dailySessions = {} }
   loadGameState()
   loadQuizHistory()
+  loadRadioStats()
   loadUserSettings()
   updateMenuCounts()
   renderGameProfile()
   renderJlptDday()
+  renderRadioStats()
+  window.setInterval(radioTick, 1000)
   claimDailyMission('attendanceDays', 5)
   renderDailyMissions(learnedCount(getDailySession()))
   window.setTimeout(() => $('#opening').classList.add('opening-done'), 1400)
