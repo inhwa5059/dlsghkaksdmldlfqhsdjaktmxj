@@ -50,6 +50,9 @@ const RADIO_URL = 'https://masterpl.hls.nhkworld.jp/hls/r1/live/master.m3u8' // 
 const HLS_JS_URL = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js' // HLS를 직접 재생하지 못하는 브라우저(Chrome 데스크톱 등)에서만 불러온다
 const RADIO_XP_SECONDS = 600 // 청취 10분마다
 const RADIO_XP = 5 // 경험치 +5
+const APP_VERSION = __APP_VERSION__ // 빌드한 커밋 번호('dev'는 로컬 개발)
+const APP_BUILT_AT = __APP_BUILT_AT__
+const UPDATE_CHECK_MS = 10 * 60_000 // 새 버전 확인 주기
 const delays: Record<Mark, number> = { hard: 10 * 60_000, good: 24 * 60 * 60_000, easy: 7 * 24 * 60 * 60_000 }
 const WORD_GOAL = 30 // 하루 단어 학습 목표 개수
 const QUIZ_GOAL = 50 // 하루 퀴즈 목표 문제 수
@@ -210,6 +213,8 @@ root.innerHTML = `
     </section>
     <section id="quiz" class="quiz-view" hidden><button id="quiz-home" class="back-button" type="button">← 메인 메뉴</button><div id="quiz-play"><div class="quiz-title-row"><h1 id="quiz-title"></h1><span id="quiz-difficulty" class="quiz-difficulty" hidden>고난이도</span></div><div class="quiz-progress"><span id="quiz-counter"></span><span id="quiz-total"></span></div><div id="quiz-progress" class="quiz-answer-markers" aria-label="문제별 정답 여부"></div><p id="quiz-instruction" class="subtitle"></p><div class="question-card"><p id="question" class="quiz-question"></p><button id="listen-again" class="listen-button" type="button" hidden>🔊 다시 듣기</button></div><div id="options" class="quiz-options"></div><p id="feedback" class="quiz-feedback" aria-live="polite">보기를 선택하고 정답 확인을 눌러요.</p><button id="quiz-next" class="primary-button" type="button" disabled>정답 확인</button><div id="quiz-word-card" class="quiz-word-card" aria-label="방금 푼 단어 카드" hidden></div></div><div id="quiz-result" hidden><h1>퀴즈 결과</h1><p id="quiz-score" class="quiz-score"></p><p id="quiz-grade" class="quiz-grade"></p><p id="quiz-xp" class="quiz-xp"></p><p id="quiz-xp-detail" class="quiz-xp-detail"></p><p id="quiz-message" class="subtitle"></p><div id="quiz-review" class="quiz-review"></div><button id="quiz-retry" class="primary-button" type="button">같은 퀴즈 다시 풀기</button><button id="quiz-result-home" class="secondary-button" type="button">메인 메뉴</button></div></section>
     <footer id="jlpt-dday" class="footer"></footer>
+    <p id="app-version" class="app-version"></p>
+    <div id="update-banner" class="update-banner" role="status" hidden><span id="update-banner-text"></span><button id="update-banner-reload" type="button">새로고침</button></div>
     <nav class="bottom-nav" aria-label="주요 메뉴"><button id="nav-home" class="nav-item is-active" type="button" aria-current="page"><span aria-hidden="true">⌂</span>홈</button><button id="nav-scope" class="nav-item" type="button"><span aria-hidden="true">☷</span>학습 범위</button><button id="nav-settings" class="nav-item" type="button"><span aria-hidden="true">⚙</span>설정</button></nav>
     <p id="status" class="sr-only" aria-live="polite"></p>
   </main>`
@@ -606,6 +611,37 @@ function updateMenuCounts() {
 
 function localDateKey(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function formatBuildTime(iso: string) {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
+function renderAppVersion() {
+  $('#app-version').textContent = `v ${APP_VERSION}${formatBuildTime(APP_BUILT_AT) ? ` · ${formatBuildTime(APP_BUILT_AT)} 빌드` : ''}`
+}
+
+let latestVersion = ''
+
+/** 서버의 version.json(배포 때 함께 올라감)과 지금 화면의 버전을 비교해, 다르면 새로고침 안내를 띄운다. */
+async function checkForUpdate() {
+  if (APP_VERSION === 'dev') return
+  try {
+    const response = await fetch(`${import.meta.env.BASE_URL}version.json?t=${Date.now()}`, { cache: 'no-store' })
+    if (!response.ok) return
+    const data = (await response.json()) as { version?: unknown }
+    if (typeof data.version !== 'string' || !data.version || data.version === APP_VERSION) return
+    latestVersion = data.version
+    $('#update-banner-text').textContent = `새 버전이 있어요 (${data.version})`
+    $('#update-banner').hidden = false
+  } catch { /* 오프라인이거나 version.json이 없으면 조용히 넘어간다 */ }
+}
+
+function reloadForUpdate() {
+  const url = new URL(window.location.href)
+  if (latestVersion) url.searchParams.set('v', latestVersion) // 주소를 바꿔 홈 화면 앱의 캐시된 index.html도 새로 받게 한다
+  window.location.replace(url.toString())
 }
 
 function renderJlptDday() {
@@ -1700,6 +1736,7 @@ $('#nav-home').addEventListener('click', goHome)
 $('#nav-scope').addEventListener('click', showScopePage)
 $('#nav-settings').addEventListener('click', showSettingsPage)
 $('#tile-jpop').addEventListener('click', showJpopPage)
+$('#update-banner-reload').addEventListener('click', reloadForUpdate)
 $('#tile-listening').addEventListener('click', () => showHomeSubview('listening'))
 $('#listening-radio').addEventListener('click', showRadioPage)
 $('#radio-back').addEventListener('click', showListeningMenu)
@@ -1861,6 +1898,10 @@ async function initialize() {
   updateMenuCounts()
   renderGameProfile()
   renderJlptDday()
+  renderAppVersion()
+  void checkForUpdate()
+  window.setInterval(() => { void checkForUpdate() }, UPDATE_CHECK_MS)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkForUpdate() })
   renderRadioStats()
   window.setInterval(radioTick, 1000)
   claimDailyMission('attendanceDays', 5)

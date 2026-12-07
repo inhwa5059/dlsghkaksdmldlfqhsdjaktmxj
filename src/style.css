@@ -400,3 +400,10 @@ html{touch-action:manipulation}
 :root[data-theme="dark"] .radio-xp-note{color:#8dc99a}
 :root[data-theme="dark"] .radio-note,:root[data-theme="dark"] .radio-next small{color:#a4b0a6}
 @media(prefers-reduced-motion:reduce){.radio-dot{animation:none!important}}
+
+/* 버전 표시 / 새 버전 안내 */
+.app-version{margin:-6px 0 78px;text-align:center;color:#a0a69d;font-size:10px;letter-spacing:.02em}
+:root[data-theme="dark"] .app-version{color:#7f8c82}
+.update-banner{position:fixed;z-index:30;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(calc(100% - 28px),420px);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 12px 11px 16px;border-radius:14px;background:#26402f;color:#fff;font-size:13px;font-weight:600;box-shadow:0 10px 30px rgba(20,35,25,.3)}
+.update-banner[hidden]{display:none}
+.update-banner button{min-height:36px;padding:0 14px;border:0;border-radius:10px;background:#fff;color:#26402f;font:inherit;font-weight:700;cursor:pointer}
