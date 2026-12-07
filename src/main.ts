@@ -21,10 +21,10 @@ type RecordMark = { mark: Mark; at: number }
 type ScopeKey = 'sources' | 'categories' | 'partsOfSpeech'
 type ScopeSelection = Record<ScopeKey, string[]> & { sourceCategories: Record<string, string[]>; patternCategories: string[] }
 type QuizMode = 'meaning' | 'word' | 'listening' | 'kanjiReading' | 'kanjiWriting' | 'context' | 'pattern1' | 'pattern2'
-type StudyMode = 'today' | 'pattern' | 'review' | 'weak'
+type StudyMode = 'today' | 'pattern' | 'review' | 'weak' | 'star'
 type Question = { answer: Word; options: Word[]; example?: Example }
 type DailySession = { wordIds: number[]; completedIds: number[] }
-type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; darkMode: boolean; quizCounts: Record<QuizMode, number> }
+type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; darkMode: boolean; jpopFontSize: number; quizCounts: Record<QuizMode, number> }
 type QuizHistoryEntry = { id: string; mode: QuizMode; completedAt: string; score: number; total: number }
 type GameState = { totalXp: number; attendanceDays: string[]; wordMissionDays: string[]; quizMissionDays: string[]; patternMissionDays: string[]; quizAnswersByDay: Record<string, number> }
 type PatternData = { version?: number; patterns: Array<{ pattern: string; meaning: string; example: string; exampleKo: string; category: string; spans: number[][] | null }> }
@@ -38,21 +38,28 @@ const SETTINGS_KEY = 'iinwha-jlpt.settings.v1'
 const DAILY_SESSIONS_KEY = 'iinwha-jlpt.daily-sessions.v1'
 const QUIZ_HISTORY_KEY = 'iinwha-jlpt.quiz-history.v1'
 const GAME_STATE_KEY = 'iinwha-jlpt.game-state.v1'
+const STARS_KEY = 'iinwha-jlpt.stars.v1'
+const STAR_SCOPE_KEY = 'iinwha-jlpt.star-scope.v1'
 const delays: Record<Mark, number> = { hard: 10 * 60_000, good: 24 * 60 * 60_000, easy: 7 * 24 * 60 * 60_000 }
-const WORD_GOAL = 50 // 하루 단어 학습 목표 개수
+const WORD_GOAL = 30 // 하루 단어 학습 목표 개수
 const QUIZ_GOAL = 50 // 하루 퀴즈 목표 문제 수
 const GOAL_XP = 50 // 목표 달성 보상 XP
-const PATTERN_GOAL = 20 // 하루 문형 학습 목표 개수
+const PATTERN_GOAL = 10 // 하루 문형 학습 목표 개수
 const PATTERN_XP = 20 // 문형 학습 목표 달성 보상 XP
 const PATTERN_ID_BASE = 1_000_000 // 문형은 단어와 같은 형태(Word)로 다루되, id가 이 값 이상이면 문형이다
 const QUIZ_COUNTS = [10, 15, 20, 25, 30]
+const STAR_LEVELS = [1, 2, 3] // 필수 암기 별점 단계
+const JPOP_FONT_MIN = 12
+const JPOP_FONT_MAX = 36
+const JPOP_FONT_DEFAULT = 18 // 예전 고정값은 14px였다
+const VERB_POS = ['동사', '복합동사']
 const SOURCE_ORDER = ['한끝 기출', '한끝 예상', '알짜 보카']
 const CATEGORY_ORDER: Record<string, string[]> = {
   '한끝 기출': ['한자읽기', '표기공략', '단어형성', '문맥구성', '유의표현', '용법'],
   '한끝 예상': ['명사', '동사', 'い형용사', 'な형용사', '접두어', '접미어', '복합동사', '부사', '외래어', '유의어'],
 }
 const QUIZ_MODES: QuizMode[] = ['meaning', 'word', 'listening', 'kanjiReading', 'kanjiWriting', 'context', 'pattern1', 'pattern2']
-const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false, darkMode: false, quizCounts: { meaning: 20, word: 20, listening: 20, kanjiReading: 20, kanjiWriting: 20, context: 20, pattern1: 20, pattern2: 20 } }
+const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false, darkMode: false, jpopFontSize: JPOP_FONT_DEFAULT, quizCounts: { meaning: 20, word: 20, listening: 20, kanjiReading: 20, kanjiWriting: 20, context: 20, pattern1: 20, pattern2: 20 } }
 const root = document.querySelector<HTMLDivElement>('#app')!
 const openingNames = ['倉木麻衣', '天野愛', 'ベルダンディー']
 const openingName = openingNames[Math.floor(Math.random() * openingNames.length)]
@@ -67,9 +74,9 @@ root.innerHTML = `
   </section>
   <main class="shell">
     <header class="topbar"><a class="brand" href="./"><span class="brand-mark">日</span> 이인화의 JLPT</a><div class="topbar-actions"><button id="level-trigger" class="level-trigger" type="button" aria-label="레벨과 경험치 확인" aria-haspopup="dialog"><span id="level-trigger-title">Lv. 1 초보</span><span class="mini-xp-track"><i id="level-trigger-fill"></i></span><small id="level-trigger-xp">0 / 50 XP</small></button><img class="header-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /></div></header>
-    <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /><h2 id="level-dialog-title">레벨 1 · 초보</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 50개 학습하기 <b>+50 XP</b></p><p>퀴즈 50문제 풀기 <b>+50 XP</b></p><p>문형 20개 학습하기 <b>+20 XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p><p>S 등급 보너스 <b>퀴즈 XP +100%</b></p><p>A 등급 보너스 <b>퀴즈 XP +50%</b></p><p>문맥구성 고난이도 <b>XP ±2배</b></p></section></dialog>
+    <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /><h2 id="level-dialog-title">레벨 1 · 초보</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 ${WORD_GOAL}개 학습하기 <b>+${GOAL_XP} XP</b></p><p>퀴즈 ${QUIZ_GOAL}문제 풀기 <b>+${GOAL_XP} XP</b></p><p>문형 ${PATTERN_GOAL}개 학습하기 <b>+${PATTERN_XP} XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p><p>S 등급 보너스 <b>퀴즈 XP +100%</b></p><p>A 등급 보너스 <b>퀴즈 XP +50%</b></p><p>문맥구성 고난이도 <b>XP ±2배</b></p></section></dialog>
     <section id="home" class="home-view">
-      <section id="daily-goal" class="daily-goal" aria-label="오늘의 학습 목표"><div class="goal-heading"><h2>오늘의 학습 목표</h2><span id="goal-count">0 / 50개</span></div><div id="goal-track" class="goal-track" role="progressbar" aria-label="오늘 학습한 단어" aria-valuemin="0" aria-valuemax="50" aria-valuenow="0"><span id="goal-fill"></span></div><p id="goal-caption">오늘의 단어를 학습해 목표를 채워 보세요.</p><div id="daily-missions" class="daily-missions" aria-label="오늘의 미션"></div></section>
+      <section id="daily-goal" class="daily-goal" aria-label="오늘의 학습 목표"><div class="goal-heading"><h2>오늘의 학습 목표</h2><span id="goal-count">0 / ${WORD_GOAL}개</span></div><div id="goal-track" class="goal-track" role="progressbar" aria-label="오늘 학습한 단어" aria-valuemin="0" aria-valuemax="${WORD_GOAL}" aria-valuenow="0"><span id="goal-fill"></span></div><p id="goal-caption">오늘의 단어를 학습해 목표를 채워 보세요.</p><div id="daily-missions" class="daily-missions" aria-label="오늘의 미션"></div></section>
       <div id="home-menu">
         <div class="home-tiles" aria-label="학습 메뉴">
           <button id="tile-today" class="home-tile tile-today" type="button"><span class="tile-icon">📖</span><span class="tile-title">단어 학습</span><small id="today-tile-copy">학습 범위의 단어</small></button>
@@ -100,6 +107,7 @@ root.innerHTML = `
           <div class="menu-options">
             <button id="review-due" class="menu-option" type="button"><span>↻</span><strong>스마트 복습</strong><small id="due-review-copy">복습 예정 단어</small></button>
             <button id="review-weak" class="menu-option" type="button"><span>◎</span><strong>취약 단어</strong><small id="weak-review-copy">어려움으로 표시한 단어</small></button>
+            <button id="review-star" class="menu-option" type="button"><span>★</span><strong>필수 암기</strong><small id="star-review-copy">별점을 준 단어·문형</small></button>
           </div>
         </section>
       </div>
@@ -131,6 +139,7 @@ root.innerHTML = `
       <div class="scope-groups">
         <div id="scope-source-categories" class="scope-groups"></div>
         <section class="scope-group"><div class="scope-heading"><h2>품사</h2><div><button data-scope-action="partsOfSpeech" data-action="all" type="button">전체</button><button data-scope-action="partsOfSpeech" data-action="none" type="button">해제</button></div></div><div id="scope-partsOfSpeech" class="scope-options"></div></section>
+        <section class="scope-group"><div class="scope-heading"><h2>필수 암기</h2><div><button data-star-scope-action="all" type="button">전체</button><button data-star-scope-action="none" type="button">해제</button></div></div><p class="scope-note">복습 세션의 ‘필수 암기’에서 외울 별점을 골라요. 출처·분류·품사와 상관없이 별점을 준 단어와 문형이 모두 나와요.</p><div id="scope-starLevels" class="scope-options"></div></section>
       </div>
     </section>
     <section id="settings-view" class="page-view" hidden>
@@ -139,6 +148,10 @@ root.innerHTML = `
       <section class="settings-group"><h2>단어 학습</h2>
         <label class="setting-row"><span><strong>단어 자동 재생</strong><small>학습 시작과 다음 단어에서 일본어 발음을 재생해요.</small></span><input id="setting-auto-play" type="checkbox" role="switch"></label>
         <label class="setting-row"><span><strong>예시 자동 보기</strong><small>각 단어 카드에서 예문을 자동으로 펼쳐요.</small></span><input id="setting-auto-examples" type="checkbox" role="switch"></label>
+      </section>
+      <section class="settings-group"><h2>JPOP 가사</h2>
+        <label class="setting-row"><span><strong>가사 글꼴 크기</strong><small id="jpop-font-size-value"></small></span><input id="setting-jpop-font-size" class="range-input" type="range" min="${JPOP_FONT_MIN}" max="${JPOP_FONT_MAX}" step="1" aria-label="JPOP 가사 글꼴 크기"></label>
+        <p id="jpop-font-preview" class="jpop-font-preview" lang="ja">今日も一日がんばろう<br>明日はきっといい天気</p>
       </section>
       <section class="settings-group"><h2>퀴즈 문제 수</h2>
         <label class="setting-row"><span><strong>뜻 고르기</strong></span><select data-quiz-count="meaning" aria-label="뜻 고르기 문제 수"></select></label>
@@ -156,7 +169,7 @@ root.innerHTML = `
       <button id="back-home" class="back-button" type="button">← 메인 메뉴</button>
       <div class="intro study-intro"><h1 id="study-heading">단어를 하나씩 익혀봐요</h1></div>
       <div class="progress-row"><span id="counter" class="counter"></span><span id="group-label" class="group-label"></span></div>
-      <div id="card-shell" class="card-shell"><button id="flashcard" class="flashcard" type="button" aria-expanded="false"><span class="flashcard-inner"><span class="face front"><span class="card-top"><span class="card-dot"></span><span>눌러서 발음과 뜻 보기</span><span id="importance" class="importance" hidden></span></span><span class="word-block"><span id="word" class="word"></span><span id="reading" class="reading" hidden></span></span><span class="card-meta"><span id="part-of-speech"></span><span id="word-origin"></span></span></span><span class="face back" aria-hidden="true"><span id="back-word" class="back-word"></span><span id="back-reading" class="back-reading"></span><span id="meaning" class="meaning"></span><span id="back-pos" class="back-pos"></span><span class="back-hint">눌러서 단어 보기</span></span></span></button><section id="examples-panel" class="examples-panel" hidden><div class="examples-heading"><span>예문</span><span id="examples-count"></span></div><ol id="examples-list" class="examples-list"></ol></section></div>
+      <div id="card-shell" class="card-shell"><button id="flashcard" class="flashcard" type="button" aria-expanded="false"><span class="flashcard-inner"><span class="face front"><span class="card-top"><span class="card-dot"></span><span>눌러서 발음과 뜻 보기</span><span id="importance" class="importance" hidden></span></span><span class="word-block"><span id="word" class="word"></span><span id="reading" class="reading" hidden></span></span><span class="card-meta"><span id="part-of-speech"></span><span id="word-origin"></span></span></span><span class="face back" aria-hidden="true"><span id="back-word" class="back-word"></span><span id="back-reading" class="back-reading"></span><span id="meaning" class="meaning"></span><span id="back-pos" class="back-pos"></span><span class="back-hint">눌러서 단어 보기</span></span></span></button><div id="card-stars" class="card-stars"></div><section id="examples-panel" class="examples-panel" hidden><div class="examples-heading"><span>예문</span><span id="examples-count"></span></div><ol id="examples-list" class="examples-list"></ol></section></div>
       <div class="study-tools"><button id="speak" class="tool-button" type="button">◖))) 발음 듣기</button><button id="toggle-examples" class="tool-button" type="button" aria-expanded="false">☰ 예문과 해석</button></div>
       <div class="mark-controls" aria-label="학습 결과 표시"><button class="mark-button hard" data-mark="hard" type="button"><b>⚡</b>어려움<small>10분 후</small></button><button class="mark-button good" data-mark="good" type="button"><b>✓</b>좋음<small>1일 후</small></button><button class="mark-button easy" data-mark="easy" type="button"><b>✦</b>쉬움<small>7일 후</small></button></div>
       <section id="empty-state" class="empty-state" hidden><span>✦</span><h2 id="empty-title">이번 세션을 마쳤어요</h2><p id="empty-message">다음에 다시 만나요.</p><button id="empty-home" class="primary-button" type="button">메인 메뉴</button></section>
@@ -209,6 +222,8 @@ let cardIndex = 0
 let revealed = false
 let examplesVisible = false
 let marks: Record<number, RecordMark> = {}
+let stars: Record<number, number> = {} // 필수 암기 별점(1~3). 단어·문형 id별
+let starScope: number[] = [...STAR_LEVELS] // 필수 암기에서 외울 별점 단계
 let scopeSelection: ScopeSelection = { sources: [], categories: [], partsOfSpeech: [], sourceCategories: {}, patternCategories: [] }
 let settings: AppSettings = { ...DEFAULT_SETTINGS }
 let dailySessions: Record<string, DailySession> = {}
@@ -238,6 +253,18 @@ function saveMarks() { try { localStorage.setItem(MARKS_KEY, JSON.stringify(mark
 function saveScope() { try { localStorage.setItem(SCOPE_KEY, JSON.stringify(scopeSelection)) } catch { $('#status').textContent = '학습 범위를 저장하지 못했습니다.' } }
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)) } catch { $('#status').textContent = '설정을 저장하지 못했습니다.' } }
 
+function clampJpopFontSize(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(JPOP_FONT_MAX, Math.max(JPOP_FONT_MIN, Math.round(value))) : JPOP_FONT_DEFAULT
+}
+
+/** JPOP 가사 글꼴 크기를 화면(CSS 변수)과 설정 슬라이더에 반영한다. */
+function applyJpopFontSize() {
+  document.documentElement.style.setProperty('--jpop-font-size', `${settings.jpopFontSize}px`)
+  const slider = $('#setting-jpop-font-size') as HTMLInputElement
+  slider.value = String(settings.jpopFontSize)
+  $('#jpop-font-size-value').textContent = `${settings.jpopFontSize}px${settings.jpopFontSize === JPOP_FONT_DEFAULT ? ' (기본)' : ''}`
+}
+
 function applyTheme() {
   const theme = settings.darkMode ? 'dark' : 'light'
   document.documentElement.dataset.theme = theme
@@ -259,6 +286,54 @@ function isDue(word: Word) {
 
 function isWeak(word: Word) {
   return marks[word.id]?.mark === 'hard'
+}
+
+function saveStars() { try { localStorage.setItem(STARS_KEY, JSON.stringify(stars)) } catch { $('#status').textContent = '별점을 저장하지 못했습니다.' } }
+function saveStarScope() { try { localStorage.setItem(STAR_SCOPE_KEY, JSON.stringify(starScope)) } catch { $('#status').textContent = '필수 암기 설정을 저장하지 못했습니다.' } }
+
+/** 필수 암기 대상: 선택한 별점이 있는 단어와 문형(학습 범위의 출처·분류와 무관). */
+function starredItems() {
+  return [...words, ...patterns].filter((item) => starScope.includes(stars[item.id] ?? 0))
+}
+
+/** 별을 누르면 그 개수로 정하고, 지금 개수와 같은 별을 다시 누르면 별점을 지운다. */
+function setStars(word: Word, value: number) {
+  if (stars[word.id] === value) delete stars[word.id]
+  else stars[word.id] = value
+  saveStars(); updateStarCounts()
+}
+
+/** 플래시카드 아래에 별점(★ 1~3) 버튼을 그린다. 학습 카드·퀴즈 단어 카드·필수 암기 모두 같은 별점을 쓴다. */
+function renderStarRating(container: HTMLElement, word: Word) {
+  const current = stars[word.id] ?? 0
+  container.setAttribute('role', 'group')
+  container.setAttribute('aria-label', `${word.word} 필수 암기 별점`)
+  container.title = '필수 암기 별점 · 같은 별을 다시 누르면 해제'
+  container.replaceChildren(...STAR_LEVELS.map((level) => {
+    const button = document.createElement('button'); button.type = 'button'
+    button.className = `star-button${level <= current ? ' is-on' : ''}`
+    button.textContent = level <= current ? '★' : '☆'
+    button.setAttribute('aria-label', `별 ${level}개${level === current ? ' (누르면 해제)' : ''}`)
+    button.setAttribute('aria-pressed', String(level === current))
+    button.addEventListener('click', () => { setStars(word, level); renderStarRating(container, word) })
+    return button
+  }))
+}
+
+function updateStarCounts() {
+  const levels = [...starScope].sort((a, b) => a - b).map((level) => '★'.repeat(level)).join(' · ')
+  $('#star-review-copy').textContent = starScope.length ? `${levels} · ${starredItems().length}개` : '학습 범위에서 외울 별을 선택해 주세요'
+}
+
+function renderStarScopeOptions() {
+  const container = $<HTMLDivElement>('#scope-starLevels')
+  const all = [...words, ...patterns]
+  container.replaceChildren(...STAR_LEVELS.map((level) => {
+    const label = document.createElement('label'); label.className = 'scope-option'
+    const input = document.createElement('input'); input.type = 'checkbox'; input.value = String(level); input.checked = starScope.includes(level)
+    input.addEventListener('change', () => { starScope = [...container.querySelectorAll<HTMLInputElement>('input:checked')].map((item) => Number(item.value)); saveStarScope(); updateMenuCounts() })
+    label.append(input, document.createTextNode(`${'★'.repeat(level)} (${all.filter((item) => stars[item.id] === level).length}개)`)); return label
+  }))
 }
 
 function getScopedWords() {
@@ -328,6 +403,7 @@ function loadUserSettings() {
       autoPlayWord: typeof saved.autoPlayWord === 'boolean' ? saved.autoPlayWord : DEFAULT_SETTINGS.autoPlayWord,
       autoShowExamples: typeof saved.autoShowExamples === 'boolean' ? saved.autoShowExamples : DEFAULT_SETTINGS.autoShowExamples,
       darkMode: typeof saved.darkMode === 'boolean' ? saved.darkMode : DEFAULT_SETTINGS.darkMode,
+      jpopFontSize: clampJpopFontSize(saved.jpopFontSize),
       quizCounts: Object.fromEntries(QUIZ_MODES.map((mode) => {
         const count = saved.quizCounts?.[mode]
         return [mode, QUIZ_COUNTS.includes(count ?? -1) ? count! : DEFAULT_SETTINGS.quizCounts[mode]]
@@ -340,6 +416,7 @@ function loadUserSettings() {
   autoExamplesControl.checked = settings.autoShowExamples
   ;($('#setting-dark-mode') as HTMLInputElement).checked = settings.darkMode
   applyTheme()
+  applyJpopFontSize()
   renderSettings()
   updateQuizModeCounts()
   renderScopeOptions()
@@ -465,6 +542,7 @@ function renderScopeOptions() {
     input.addEventListener('change', () => { scopeSelection.partsOfSpeech = [...posContainer.querySelectorAll<HTMLInputElement>('input:checked')].map((item) => item.value); saveScope(); updateMenuCounts() })
     label.append(input, document.createTextNode(value || '미지정')); return label
   }))
+  renderStarScopeOptions()
   updateScopeSummary()
 }
 
@@ -473,7 +551,7 @@ function updateScopeSummary() {
   const totalCategories = getScopeValues('sources').filter((source) => source !== '알짜 보카').reduce((sum, source) => sum + new Set(words.filter((word) => word.source === source).map((word) => word.category)).size, 0)
   const selectedCounts = [scopeSelection.sources.length, selectedCategories, scopeSelection.partsOfSpeech.length]
   const totalCount = [getScopeValues('sources').length, totalCategories, getScopeValues('partsOfSpeech').length]
-  $('#scope-summary').textContent = `선택된 단어 ${getScopedWords().length.toLocaleString()}개 · 출처 ${selectedCounts[0]}/${totalCount[0]} · 출처별 분류 ${selectedCounts[1]}/${totalCount[1]} · 품사 ${selectedCounts[2]}/${totalCount[2]} · 문형 ${getScopedPatterns().length}개`
+  $('#scope-summary').textContent = `선택된 단어 ${getScopedWords().length.toLocaleString()}개 · 출처 ${selectedCounts[0]}/${totalCount[0]} · 출처별 분류 ${selectedCounts[1]}/${totalCount[1]} · 품사 ${selectedCounts[2]}/${totalCount[2]} · 문형 ${getScopedPatterns().length}개 · 필수 암기 ${starredItems().length}개`
 }
 
 function updateMenuCounts() {
@@ -484,6 +562,7 @@ function updateMenuCounts() {
   $('#review-tile-copy').textContent = `복습 ${dueCount}개 · 취약 ${weakCount}개`
   $('#due-review-copy').textContent = `복습할 단어 ${dueCount}개`
   $('#weak-review-copy').textContent = `어려움 표시 ${weakCount}개`
+  updateStarCounts()
   updateScopeSummary()
   renderDailyGoal()
   renderDashboard()
@@ -661,7 +740,7 @@ function saveQuizResult() {
 }
 
 function resetLearningData(kind: 'marks' | 'daily' | 'quiz' | 'all') {
-  const labels = { marks: '단어 학습 데이터', daily: '날짜별 단어 학습 기록', quiz: '퀴즈 이력', all: '전체 학습 데이터와 경험치' }
+  const labels = { marks: '단어 학습 데이터', daily: '날짜별 단어 학습 기록', quiz: '퀴즈 이력', all: '전체 학습 데이터, 별점과 경험치' }
   if (!window.confirm(`${labels[kind]}을(를) 초기화할까요? 이 작업은 되돌릴 수 없습니다.`)) return
   if (kind === 'marks' || kind === 'all') { marks = {}; localStorage.removeItem(MARKS_KEY) }
   if (kind === 'daily' || kind === 'all') { dailySessions = {}; localStorage.removeItem(DAILY_SESSIONS_KEY) }
@@ -669,6 +748,7 @@ function resetLearningData(kind: 'marks' | 'daily' | 'quiz' | 'all') {
   if (kind === 'all') {
     gameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], patternMissionDays: [], quizAnswersByDay: {} }
     localStorage.removeItem(GAME_STATE_KEY)
+    stars = {}; localStorage.removeItem(STARS_KEY); renderStarScopeOptions()
     savedStories = []; persistStories(savedStories)
   }
   saveMarks(); saveDailySessions(); saveGameState(); updateMenuCounts(); renderGameProfile()
@@ -967,14 +1047,14 @@ function renderCard() {
   document.querySelector('.mark-controls')!.toggleAttribute('hidden', !hasCards)
   emptyState.toggleAttribute('hidden', hasCards)
   if (!word) {
-    $('#empty-title').textContent = deck.length ? '이번 세션을 마쳤어요' : studyMode === 'pattern' ? '새로 학습할 문형이 없어요' : studyMode === 'today' ? '새로 학습할 단어가 없어요' : '복습할 단어가 없어요'
+    $('#empty-title').textContent = deck.length ? '이번 세션을 마쳤어요' : studyMode === 'star' ? '필수 암기할 항목이 없어요' : studyMode === 'pattern' ? '새로 학습할 문형이 없어요' : studyMode === 'today' ? '새로 학습할 단어가 없어요' : '복습할 단어가 없어요'
     $('#empty-message').textContent = deck.length
       ? '좋아요! 다음에 다시 만나요.'
-      : studyMode === 'pattern' ? '학습 범위의 문형을 모두 학습했거나 선택된 문형이 없어요. 학습 범위를 확인해 주세요.' : studyMode === 'today' ? '학습 범위의 단어를 모두 학습했어요. 복습할 단어는 복습 세션에서 만날 수 있어요.' : studyMode === 'review' ? '아직 복습 시간이 된 단어가 없어요.' : '아직 어려움으로 표시한 단어가 없어요.'
+      : studyMode === 'star' ? '카드 아래의 별을 눌러 필수 암기로 표시하거나, 학습 범위 탭에서 외울 별 개수가 선택돼 있는지 확인해 주세요.' : studyMode === 'pattern' ? '학습 범위의 문형을 모두 학습했거나 선택된 문형이 없어요. 학습 범위를 확인해 주세요.' : studyMode === 'today' ? '학습 범위의 단어를 모두 학습했어요. 복습할 단어는 복습 세션에서 만날 수 있어요.' : studyMode === 'review' ? '아직 복습 시간이 된 단어가 없어요.' : '아직 어려움으로 표시한 단어가 없어요.'
     return
   }
   $('#counter').textContent = studyMode === 'pattern' ? `오늘 ${patternLearnedCount(getDailySession())}개 학습` : studyMode === 'today' ? `오늘 ${learnedCount(getDailySession())}개 학습` : `${String(cardIndex + 1).padStart(2, '0')} / ${deck.length}`
-  $('#group-label').textContent = studyMode === 'pattern' ? `남은 문형 ${deck.length - cardIndex}개` : studyMode === 'today' ? `남은 단어 ${deck.length - cardIndex}개` : studyMode === 'review' ? '스마트 복습' : '취약 단어'
+  $('#group-label').textContent = studyMode === 'pattern' ? `남은 문형 ${deck.length - cardIndex}개` : studyMode === 'today' ? `남은 단어 ${deck.length - cardIndex}개` : studyMode === 'review' ? '스마트 복습' : studyMode === 'star' ? `필수 암기 · 남은 ${deck.length - cardIndex}개` : '취약 단어'
   $('#word').textContent = word.word
   fitWordToCard()
   $('#reading').textContent = word.reading
@@ -985,6 +1065,7 @@ function renderCard() {
   $('#part-of-speech').textContent = word.partOfSpeech
   $('#word-origin').textContent = `${word.source} · ${word.category || '분류 미지정'}`
   $('#back-pos').textContent = word.partOfSpeech
+  renderStarRating($('#card-stars'), word)
   const importanceLabel = word.importance ? `중요도 ${word.importance}` : ''
   const importance = $('#importance')
   importance.textContent = importanceLabel
@@ -1093,17 +1174,21 @@ function injectDueWords() {
 
 function startStudy(mode: StudyMode = 'today') {
   studyMode = mode
-  const scopedWords = mode === 'pattern' ? getScopedPatterns() : getScopedWords()
-  if (mode === 'today' || mode === 'pattern') {
-    deck = buildStudyDeck(scopedWords)
+  if (mode === 'star') {
+    deck = shuffled(starredItems())
   } else {
-    const pool = scopedWords.filter(mode === 'review' ? isDue : isWeak)
-    deck = shuffled(pool).slice(0, 20)
+    const scopedWords = mode === 'pattern' ? getScopedPatterns() : getScopedWords()
+    if (mode === 'today' || mode === 'pattern') {
+      deck = buildStudyDeck(scopedWords)
+    } else {
+      const pool = scopedWords.filter(mode === 'review' ? isDue : isWeak)
+      deck = shuffled(pool).slice(0, 20)
+    }
   }
   cardIndex = 0
   revealed = false; examplesVisible = settings.autoShowExamples
   home.hidden = true; quiz.hidden = true; study.hidden = false
-  $('#study-heading').textContent = mode === 'today' ? '단어 학습' : mode === 'pattern' ? '문형 학습' : mode === 'review' ? '스마트 복습' : '취약 단어 복습'
+  $('#study-heading').textContent = mode === 'today' ? '단어 학습' : mode === 'pattern' ? '문형 학습' : mode === 'review' ? '스마트 복습' : mode === 'star' ? '필수 암기' : '취약 단어 복습'
   renderCard()
   if (deck[0] && settings.autoPlayWord) speakJapaneseText(wordSpeech(deck[0]))
 }
@@ -1118,22 +1203,43 @@ function quizPool(mode: QuizMode) {
   return mode === 'kanjiReading' || mode === 'kanjiWriting' ? scopedWords.filter(containsKanji) : mode === 'context' ? scopedWords.filter((word) => (examplesById.get(word.id) ?? []).length > 0) : scopedWords
 }
 
+function isVerb(word: Word) { return VERB_POS.includes(word.partOfSpeech) }
+
+/** 같은 품사인지 비교하기 위한 묶음. 동사와 복합동사는 모두 '동사'로 본다. */
+function partOfSpeechGroup(word: Word) { return isVerb(word) ? VERB_POS[0] : word.partOfSpeech }
+
+/** 읽기(없으면 표기)의 마지막 글자. 동사의 어미(る·う·く…)를 비교할 때 쓴다. */
+function lastKana(word: Word) { return Array.from((word.reading || word.word).trim()).pop() ?? '' }
+
+/**
+ * 오답 보기로 쓸 수 있는지: 정답과 같은 품사여야 하고, 정답이 동사이면 읽기의 마지막 글자까지 같아야 한다.
+ * (예: 정답이 くる 이면 る로 끝나는 동사만) 문형은 문형끼리만 비교한다.
+ */
+function fitsAnswerKind(answer: Word, candidate: Word) {
+  if (isPattern(answer) || isPattern(candidate)) return isPattern(answer) === isPattern(candidate)
+  if (partOfSpeechGroup(candidate) !== partOfSpeechGroup(answer)) return false
+  return !isVerb(answer) || lastKana(candidate) === lastKana(answer)
+}
+
 function makeQuestions(mode: QuizMode, questionCount: number): Question[] {
   const poolWords = quizPool(mode)
-  const pool = shuffled(poolWords).slice(0, questionCount)
-  return pool.flatMap((answer) => {
+  const made: Question[] = []
+  // 같은 품사(동사는 같은 어미)의 보기를 4개 채울 수 없는 단어는 건너뛰고, 다음 후보로 문제 수를 채운다.
+  for (const answer of shuffled(poolWords)) {
+    if (made.length >= questionCount) break
     const examples = examplesById.get(answer.id) ?? []
     const example = mode === 'context' ? shuffled(examples)[0] : mode === 'pattern2' ? examples[0] : undefined
-    if ((mode === 'context' || mode === 'pattern2') && !example) return []
+    if ((mode === 'context' || mode === 'pattern2') && !example) continue
     const answerLabel = quizOptionLabel(answer, mode)
     // 문형은 같은 분류·같은 형태(～로 시작하는지)의 문형을 우선 오답 보기로 써서 너무 쉬운 문제가 되지 않게 한다.
     const core = (word: Word) => word.word.replace(/\([^)]*\)|お\/ご|[～\s]/g, '')
     const overlaps = (word: Word) => isPattern(word) && core(word).length >= 2 && core(answer).length >= 2 && (core(word).includes(core(answer)) || core(answer).includes(core(word)))
     const similarity = (word: Word) => isPattern(word) ? Number(word.category !== answer.category) + 2 * Number(word.word.startsWith('～') !== answer.word.startsWith('～')) : 0
-    const distractors = shuffled(poolWords.filter((word) => word.id !== answer.id && quizOptionLabel(word, mode) !== answerLabel && (!isPattern(word) || word.word !== answer.word) && !overlaps(word))).sort((a, b) => similarity(a) - similarity(b)).filter((word, index, options) => options.findIndex((candidate) => quizOptionLabel(candidate, mode) === quizOptionLabel(word, mode)) === index).slice(0, 4)
-    const options = shuffled([answer, ...distractors])
-    return options.length === 5 ? [{ answer, options, example }] : []
-  })
+    const candidates = poolWords.filter((word) => word.id !== answer.id && fitsAnswerKind(answer, word) && quizOptionLabel(word, mode) !== answerLabel && (!isPattern(word) || word.word !== answer.word) && !overlaps(word))
+    const distractors = shuffled(candidates).sort((a, b) => similarity(a) - similarity(b)).filter((word, index, options) => options.findIndex((candidate) => quizOptionLabel(candidate, mode) === quizOptionLabel(word, mode)) === index).slice(0, 4)
+    if (distractors.length === 4) made.push({ answer, options: shuffled([answer, ...distractors]), example })
+  }
+  return made
 }
 
 function startQuiz(mode: QuizMode) {
@@ -1296,7 +1402,8 @@ function renderQuizWordCard(word: Word | null) {
   examples.hidden = !examples.childElementCount
   const foot = document.createElement('div'); foot.className = 'qwc-foot'
   foot.append(Object.assign(document.createElement('span'), { textContent: word.partOfSpeech }), Object.assign(document.createElement('span'), { textContent: `${word.source} · ${word.category || '분류 미지정'}` }))
-  card.append(head, reading, meaning, examples, foot)
+  const rating = document.createElement('div'); rating.className = 'card-stars qwc-stars'; renderStarRating(rating, word)
+  card.append(head, reading, meaning, examples, foot, rating)
 }
 
 function quizOptionLabel(word: Word, mode: QuizMode) {
@@ -1384,6 +1491,10 @@ $('#quiz-pattern1').addEventListener('click', () => startQuiz('pattern1'))
 $('#quiz-pattern2').addEventListener('click', () => startQuiz('pattern2'))
 $('#review-due').addEventListener('click', () => startStudy('review'))
 $('#review-weak').addEventListener('click', () => startStudy('weak'))
+$('#review-star').addEventListener('click', () => startStudy('star'))
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-star-scope-action]')) {
+  button.addEventListener('click', () => { starScope = button.dataset.starScopeAction === 'all' ? [...STAR_LEVELS] : []; saveStarScope(); renderStarScopeOptions(); updateMenuCounts() })
+}
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-scope-action]')) {
   button.addEventListener('click', () => {
     const key = button.dataset.scopeAction as ScopeKey
@@ -1397,6 +1508,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-scope-a
 }
 $('#setting-auto-play').addEventListener('change', (event) => { settings.autoPlayWord = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
 $('#setting-auto-examples').addEventListener('change', (event) => { settings.autoShowExamples = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
+$('#setting-jpop-font-size').addEventListener('input', (event) => { settings.jpopFontSize = clampJpopFontSize(Number((event.currentTarget as HTMLInputElement).value)); saveSettings(); applyJpopFontSize() })
 $('#setting-dark-mode').addEventListener('change', (event) => { settings.darkMode = (event.currentTarget as HTMLInputElement).checked; saveSettings(); applyTheme() })
 for (const select of document.querySelectorAll<HTMLSelectElement>('[data-quiz-count]')) {
   select.addEventListener('change', () => {
@@ -1464,6 +1576,14 @@ async function initialize() {
       return raw === 'hard' || raw === 'good' || raw === 'easy' ? [[Number(id), { mark: raw as Mark, at: record.at }]] : []
     }))
   } catch { marks = {} }
+  try {
+    const stored = JSON.parse(localStorage.getItem(STARS_KEY) ?? '{}') as Record<string, unknown>
+    stars = Object.fromEntries(Object.entries(stored).flatMap(([id, level]) => Number.isInteger(Number(id)) && STAR_LEVELS.includes(level as number) ? [[Number(id), level as number]] : []))
+  } catch { stars = {} }
+  try {
+    const stored = JSON.parse(localStorage.getItem(STAR_SCOPE_KEY) ?? 'null') as unknown
+    starScope = Array.isArray(stored) ? STAR_LEVELS.filter((level) => stored.includes(level)) : [...STAR_LEVELS]
+  } catch { starScope = [...STAR_LEVELS] }
   try {
     const stored = JSON.parse(localStorage.getItem(DAILY_SESSIONS_KEY) ?? '{}') as Record<string, Partial<DailySession>>
     dailySessions = Object.fromEntries(Object.entries(stored).flatMap(([key, session]) => {
