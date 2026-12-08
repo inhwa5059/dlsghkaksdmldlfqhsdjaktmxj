@@ -1,22 +1,38 @@
-// 청해 스크립트 저장소: IndexedDB 저장, 문장 분리, JSON 백업/복원
+// 스크립트 저장소(청해·독해 공용): IndexedDB 저장, 문장 분리, JSON 백업/복원
+import { isValidRuby } from './furigana'
 
 export type ScriptLevel = 'N3' | 'N2' | 'N1'
 export type ScriptStatus = 'new' | 'learning' | 'done'
+export type ScriptCategory = 'listening' | 'reading' // 청해 / 독해 (둘 다 가능)
+/** 독해 학습 기록. 청해(status/lastStudiedAt/completions)와 따로 쌓는다. */
+export type ReadingProgress = {
+  status: ScriptStatus
+  lastStudiedAt: string | null
+  completions: string[] // 독해 완료 이력
+  readIndexes: number[] // 이번 회차에 '읽음'으로 표시한 문장 번호(0부터)
+}
 export type ScriptRecord = {
   id: string
   title: string
   level: ScriptLevel
   topic: string
+  categories: ScriptCategory[] // 어느 연습에 나타날지(청해/독해/둘 다)
   sourceUrl: string
   originalText: string
   sentences: string[]
+  translations: string[] // 문장별 번역(sentences와 같은 길이, 없으면 '')
+  rubies: string[] // 문장별 후리가나 표기 {漢字|かんじ}(sentences와 같은 길이, 아직 없으면 '')
   createdAt: string // 등록일(자동)
   status: ScriptStatus // 학습 상태: 미학습 / 학습 중 / 학습 완료
   lastStudiedAt: string | null // 최근 학습일
   completions: string[] // 학습 완료 이력(완료 처리한 시각들)
+  reading: ReadingProgress
 }
 
+export function emptyReading(): ReadingProgress { return { status: 'new', lastStudiedAt: null, completions: [], readIndexes: [] } }
+
 export const SCRIPT_LEVELS: ScriptLevel[] = ['N3', 'N2', 'N1']
+export const SCRIPT_CATEGORIES: ScriptCategory[] = ['listening', 'reading']
 export const SCRIPT_MAX_CHARS = 30000
 export const SCRIPT_MAX_SENTENCES = 2000
 
@@ -116,8 +132,20 @@ export function sanitizeScript(raw: unknown): ScriptRecord | null {
   const item = raw as Record<string, unknown>
   const originalText = typeof item.originalText === 'string' ? normalizeScriptText(item.originalText) : ''
   if (originalText.length > SCRIPT_MAX_CHARS) return null
-  const listed = Array.isArray(item.sentences) ? item.sentences.filter((value): value is string => typeof value === 'string').map((value) => value.trim()).filter(Boolean) : []
-  const sentences = (listed.length ? listed : splitIntoSentences(originalText)).slice(0, SCRIPT_MAX_SENTENCES)
+  const rawTranslations = Array.isArray(item.translations) ? item.translations : []
+  const rawRubies = Array.isArray(item.rubies) ? item.rubies : []
+  let rows: { text: string; translation: string; ruby: string }[] = []
+  if (Array.isArray(item.sentences)) {
+    item.sentences.forEach((value, index) => {
+      if (typeof value !== 'string' || !value.trim()) return
+      const text = value.trim()
+      const ruby = cleanText(rawRubies[index], 6000)
+      rows.push({ text, translation: cleanText(rawTranslations[index], 1500), ruby: isValidRuby(ruby, text) ? ruby : '' })
+    })
+  }
+  if (!rows.length) rows = splitIntoSentences(originalText).map((text) => ({ text, translation: '', ruby: '' }))
+  rows = rows.slice(0, SCRIPT_MAX_SENTENCES)
+  const sentences = rows.map((row) => row.text)
   if (!sentences.length) return null
   const level = SCRIPT_LEVELS.includes(item.level as ScriptLevel) ? (item.level as ScriptLevel) : 'N2'
   const status: ScriptStatus = item.status === 'learning' || item.status === 'done' ? item.status : 'new'
@@ -127,18 +155,40 @@ export function sanitizeScript(raw: unknown): ScriptRecord | null {
     title: cleanText(item.title, 80) || '제목 없음',
     level,
     topic: cleanText(item.topic, 40),
+    categories: sanitizeCategories(item.categories),
     sourceUrl: cleanText(item.sourceUrl, 500),
     originalText: originalText || sentences.join('\n'),
     sentences,
+    translations: rows.map((row) => row.translation),
+    rubies: rows.map((row) => row.ruby),
     createdAt: isoOrNull(item.createdAt) ?? new Date().toISOString(),
     status,
     lastStudiedAt: isoOrNull(item.lastStudiedAt),
     completions,
+    reading: sanitizeReading(item.reading, sentences.length),
+  }
+}
+
+/** 분류가 없거나 올바르지 않으면(예전 데이터) 청해·독해 모두에 나타나게 한다. */
+function sanitizeCategories(raw: unknown): ScriptCategory[] {
+  const list = Array.isArray(raw) ? SCRIPT_CATEGORIES.filter((category) => raw.includes(category)) : []
+  return list.length ? list : [...SCRIPT_CATEGORIES]
+}
+
+function sanitizeReading(raw: unknown, sentenceCount: number): ReadingProgress {
+  if (!raw || typeof raw !== 'object') return emptyReading()
+  const item = raw as Record<string, unknown>
+  const indexes = Array.isArray(item.readIndexes) ? item.readIndexes.filter((value): value is number => Number.isInteger(value) && (value as number) >= 0 && (value as number) < sentenceCount) : []
+  return {
+    status: item.status === 'learning' || item.status === 'done' ? item.status : 'new',
+    lastStudiedAt: isoOrNull(item.lastStudiedAt),
+    completions: Array.isArray(item.completions) ? item.completions.map(isoOrNull).filter((value): value is string => value !== null).slice(-200) : [],
+    readIndexes: [...new Set(indexes)].sort((a, b) => a - b),
   }
 }
 
 export function createBackup(scripts: ScriptRecord[]) {
-  return JSON.stringify({ app: 'iinwha-jlpt', type: 'scripts-backup', version: 1, exportedAt: new Date().toISOString(), scripts }, null, 2)
+  return JSON.stringify({ app: 'iinwha-jlpt', type: 'scripts-backup', version: 2, exportedAt: new Date().toISOString(), scripts }, null, 2)
 }
 
 /** JSON 백업 파일을 읽는다. 형식이 맞지 않으면 예외를 던지고, 쓸 수 없는 항목은 skipped로 센다. */

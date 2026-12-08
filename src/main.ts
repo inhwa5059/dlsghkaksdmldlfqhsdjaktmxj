@@ -25,9 +25,9 @@ type QuizMode = 'meaning' | 'word' | 'listening' | 'kanjiReading' | 'kanjiWritin
 type StudyMode = 'today' | 'pattern' | 'review' | 'weak' | 'star'
 type Question = { answer: Word; options: Word[]; example?: Example }
 type DailySession = { wordIds: number[]; completedIds: number[] }
-type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; darkMode: boolean; jpopFontSize: number; quizCounts: Record<QuizMode, number> }
+type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; darkMode: boolean; jpopFontSize: number; exampleFontSize: number; readingFontSize: number; listeningFontSize: number; quizCounts: Record<QuizMode, number> }
 type QuizHistoryEntry = { id: string; mode: QuizMode; completedAt: string; score: number; total: number }
-type GameState = { totalXp: number; attendanceDays: string[]; wordMissionDays: string[]; quizMissionDays: string[]; patternMissionDays: string[]; quizAnswersByDay: Record<string, number> }
+type GameState = { totalXp: number; attendanceDays: string[]; wordMissionDays: string[]; quizMissionDays: string[]; patternMissionDays: string[]; quizAnswersByDay: Record<string, number>; achievements: Record<string, string> }
 type PatternData = { version?: number; patterns: Array<{ pattern: string; meaning: string; example: string; exampleKo: string; category: string; spans: number[][] | null }> }
 type RadioState = 'idle' | 'loading' | 'playing' | 'buffering' | 'paused' | 'error'
 type RadioStats = { byDay: Record<string, number>; totalSeconds: number; xpBlocks: number }
@@ -65,31 +65,46 @@ const QUIZ_COUNTS = [10, 15, 20, 25, 30]
 const STAR_LEVELS = [1, 2, 3] // 필수 암기 별점 단계
 const JPOP_FONT_MIN = 12
 const JPOP_FONT_MAX = 36
+// 현재 크기를 가장 작은 값(기본)으로 하고 최대 2배까지 키울 수 있다
+const TEXT_SIZES = {
+  example: { min: 13, max: 26, label: '예문·해석', cssVar: '--example-font-size', key: 'exampleFontSize' },
+  reading: { min: 17, max: 34, label: '독해 스크립트', cssVar: '--reading-font-size', key: 'readingFontSize' },
+  listening: { min: 15, max: 30, label: '청해 스크립트', cssVar: '--listening-font-size', key: 'listeningFontSize' },
+} as const
+type TextSizeKind = keyof typeof TEXT_SIZES
 const JPOP_FONT_DEFAULT = 18 // 예전 고정값은 14px였다
 const VERB_POS = ['동사', '복합동사']
+const LEVEL_TITLES = ['이세계의 길 잃은 자', '히라가나 견습생', '낡은 두루마리 낭인', '한자 결계 해독가', '어휘의 요괴 사냥꾼', '비전의 서고 수호자', '언령술사 견습', '진언의 대음양사', '천년의 대현자', '언령의 수호신']
+const QUIZ_MODE_LABELS: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성', pattern1: '문형 퀴즈 1', pattern2: '문형 퀴즈 2' }
+function quizModeLabel(mode: QuizMode) { return QUIZ_MODE_LABELS[mode] }
+const LEVEL_ACHIEVEMENTS = [5, 10, 15, 20, 25, 30]
+const QUIZ_ACHIEVEMENT_SCORES = [90, 95, 100]
+const QUIZ_ACHIEVEMENT_COUNT = 30 // 30문제 퀴즈만 인정
+const STREAK_ACHIEVEMENTS = [10, 25, 50, 100, 200]
 const SOURCE_ORDER = ['한끝 기출', '한끝 예상', '알짜 보카']
 const CATEGORY_ORDER: Record<string, string[]> = {
   '한끝 기출': ['한자읽기', '표기공략', '단어형성', '문맥구성', '유의표현', '용법'],
   '한끝 예상': ['명사', '동사', 'い형용사', 'な형용사', '접두어', '접미어', '복합동사', '부사', '외래어', '유의어'],
 }
 const QUIZ_MODES: QuizMode[] = ['meaning', 'word', 'listening', 'kanjiReading', 'kanjiWriting', 'context', 'pattern1', 'pattern2']
-const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false, darkMode: false, jpopFontSize: JPOP_FONT_DEFAULT, quizCounts: { meaning: 20, word: 20, listening: 20, kanjiReading: 20, kanjiWriting: 20, context: 20, pattern1: 20, pattern2: 20 } }
+const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false, darkMode: false, jpopFontSize: JPOP_FONT_DEFAULT, exampleFontSize: TEXT_SIZES.example.min, readingFontSize: TEXT_SIZES.reading.min, listeningFontSize: TEXT_SIZES.listening.min, quizCounts: { meaning: 20, word: 20, listening: 20, kanjiReading: 20, kanjiWriting: 20, context: 20, pattern1: 20, pattern2: 20 } }
 const root = document.querySelector<HTMLDivElement>('#app')!
 const openingNames = ['倉木麻衣', '天野愛', 'ベルダンディー']
 const openingName = openingNames[Math.floor(Math.random() * openingNames.length)]
-const headerName = openingNames[Math.floor(Math.random() * openingNames.length)]
 
 root.innerHTML = `
-  <section id="opening" class="opening" aria-label="이인화와 ${openingName}의 JLPT 시작 화면">
+  <section id="opening" class="opening" aria-label="이인화와 ${openingName}의 日本語 시작 화면">
     <div class="opening-content">
       <img class="opening-icon" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(openingName)}.jpg" alt="${openingName} 일러스트" />
-      <h1>이인화와${openingName}의JLPT</h1>
+      <h1>이인화와${openingName}의日本語</h1>
+      <small id="opening-version" class="opening-version"></small>
     </div>
   </section>
   <main class="shell">
-    <header class="topbar"><a class="brand" href="./"><span class="brand-mark">日</span> 이인화의 JLPT</a><div class="topbar-actions"><button id="level-trigger" class="level-trigger" type="button" aria-label="레벨과 경험치 확인" aria-haspopup="dialog"><span id="level-trigger-title">Lv. 1 초보</span><span class="mini-xp-track"><i id="level-trigger-fill"></i></span><small id="level-trigger-xp">0 / 50 XP</small></button><img class="header-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /></div></header>
-    <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(headerName)}.jpg" alt="${headerName}" /><h2 id="level-dialog-title">레벨 1 · 초보</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 ${WORD_GOAL}개 학습하기 <b>+${GOAL_XP} XP</b></p><p>퀴즈 ${QUIZ_GOAL}문제 풀기 <b>+${GOAL_XP} XP</b></p><p>문형 ${PATTERN_GOAL}개 학습하기 <b>+${PATTERN_XP} XP</b></p><p>라디오 10분 청취 <b>+${RADIO_XP} XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p><p>S 등급 보너스 <b>퀴즈 XP +100%</b></p><p>A 등급 보너스 <b>퀴즈 XP +50%</b></p><p>문맥구성 고난이도 <b>XP ±2배</b></p></section></dialog>
+    <header class="topbar"><a class="brand" href="./"><img class="brand-img" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(openingName)}.jpg" alt="" /> 이인화의 日本語</a><div class="topbar-actions"><button id="level-trigger" class="level-trigger" type="button" aria-label="레벨과 경험치 확인" aria-haspopup="dialog"><span id="level-trigger-title">Lv. 1 이세계의 길 잃은 자</span><span class="mini-xp-track"><i id="level-trigger-fill"></i></span><small id="level-trigger-xp">0 / 50 XP</small></button><img class="header-avatar" src="${import.meta.env.BASE_URL}img/level/1.png" alt="" /></div></header>
+    <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/level/1.png" alt="" /><h2 id="level-dialog-title">레벨 1 · 이세계의 길 잃은 자</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 ${WORD_GOAL}개 학습하기 <b>+${GOAL_XP} XP</b></p><p>퀴즈 ${QUIZ_GOAL}문제 풀기 <b>+${GOAL_XP} XP</b></p><p>문형 ${PATTERN_GOAL}개 학습하기 <b>+${PATTERN_XP} XP</b></p><p>라디오 10분 청취 <b>+${RADIO_XP} XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p><p>S 등급 보너스 <b>퀴즈 XP +100%</b></p><p>A 등급 보너스 <b>퀴즈 XP +50%</b></p><p>문맥구성 고난이도 <b>XP ±2배</b></p></section></dialog>
     <section id="home" class="home-view">
+      <div id="jlpt-dday" class="dday-top" aria-label="JLPT 시험까지 남은 날"></div>
       <section id="daily-goal" class="daily-goal" aria-label="오늘의 학습 목표"><div class="goal-heading"><h2>오늘의 학습 목표</h2><span id="goal-count">0 / ${WORD_GOAL}개</span></div><div id="goal-track" class="goal-track" role="progressbar" aria-label="오늘 학습한 단어" aria-valuemin="0" aria-valuemax="${WORD_GOAL}" aria-valuenow="0"><span id="goal-fill"></span></div><p id="goal-caption">오늘의 단어를 학습해 목표를 채워 보세요.</p><div id="daily-missions" class="daily-missions" aria-label="오늘의 미션"></div></section>
       <div id="home-menu">
         <div class="home-tiles" aria-label="학습 메뉴">
@@ -98,7 +113,7 @@ root.innerHTML = `
           <button id="tile-quiz" class="home-tile tile-quiz" type="button"><span class="tile-icon">✦</span><span class="tile-title">퀴즈 도전</span><small>100점에 도전</small></button>
           <button id="tile-review" class="home-tile tile-review" type="button"><span class="tile-icon">↻</span><span class="tile-title">복습 세션</span><small id="review-tile-copy">복습할 단어 불러오는 중</small></button>
           <button id="tile-jpop" class="home-tile tile-jpop" type="button"><span class="tile-icon">♫</span><span class="tile-title">JPOP</span><small>가사 읽기</small></button>
-          <button id="tile-listening" class="home-tile tile-listening" type="button"><span class="tile-icon">🎧</span><span class="tile-title">청해 연습</span><small id="listening-tile-copy">라디오 · 스크립트</small></button>
+          <button id="tile-listening" class="home-tile tile-listening" type="button"><span class="tile-icon">🎧</span><span class="tile-title">청해/독해</span><small id="listening-tile-copy">뉴스 · 라디오 · 스크립트</small></button>
         </div>
       </div>
       <section id="learning-dashboard" class="learning-dashboard"><div class="dashboard-heading"><h2>이번 주 학습 기록</h2><button id="learned-summary-toggle" type="button" aria-expanded="false">학습한 단어 <strong id="learned-total">0개</strong>⌄</button></div><div id="weekly-chart" class="weekly-chart" aria-label="이번 주 요일별 학습 단어 수"></div><section id="daily-history" class="history-panel" hidden><div id="daily-history-list" class="history-list"></div></section><div class="dashboard-heading month-heading"><h2>이번 달 학습 기록</h2><span id="month-total" class="month-total"></span></div><div class="calendar-month-nav"><button id="calendar-prev" type="button" aria-label="이전 달">‹</button><h3 id="calendar-title"></h3><button id="calendar-next" type="button" aria-label="다음 달">›</button></div><div class="calendar-weekdays" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div id="daily-calendar-grid" class="daily-calendar-grid" aria-label="날짜별 학습한 단어 수"></div><div class="dashboard-heading recent-heading"><h2>최근 퀴즈</h2><button id="quiz-summary-toggle" type="button" aria-expanded="false">전체 기록⌄</button></div><div id="dashboard-recent-quizzes" class="dashboard-recent-quizzes"></div><section id="quiz-history" class="history-panel" hidden><div id="recent-quiz-history" class="history-list"></div></section></section>
@@ -126,17 +141,26 @@ root.innerHTML = `
           </div>
         </section>
         <section id="listening-modes" class="menu-panel" hidden>
-          <h2>청해 연습</h2><p class="subtitle">일본어를 귀로 익혀요.</p>
+          <h2>청해/독해</h2><p class="subtitle">뉴스를 읽고 듣고, 스크립트로 연습해요.</p>
           <div class="menu-options">
-            <button id="listening-radio" class="menu-option" type="button"><span>📻</span><strong>실시간 라디오</strong><small id="radio-tile-copy">NHK WORLD RADIO JAPAN 라이브</small></button>
-            <button id="listening-script" class="menu-option" type="button"><span>📝</span><strong>스크립트 학습</strong><small id="script-tile-copy">붙여 넣은 스크립트를 TTS로 연습</small></button>
+            <a id="reading-nhk-easy" class="menu-option" href="https://www3.nhk.or.jp/news/easy/" target="_blank" rel="noopener noreferrer"><span>🗞️</span><strong>NHK 뉴스 EASY</strong><small>NHK NEWS WEB EASY 사이트 열기 ↗</small></a>
+            <a id="reading-nhk-news" class="menu-option" href="https://www3.nhk.or.jp/news/" target="_blank" rel="noopener noreferrer"><span>📺</span><strong>NHK 뉴스</strong><small>NHK NEWS 사이트 열기 ↗</small></a>
+            <button id="listening-radio" class="menu-option" type="button"><span>📻</span><strong>NHK 실시간 라디오</strong><small id="radio-tile-copy">NHK WORLD RADIO JAPAN 라이브</small></button>
+            <button id="script-manage" class="menu-option" type="button"><span>🗂️</span><strong>스크립트 관리</strong><small id="script-manage-copy">스크립트 등록 · 수정 · 내보내기</small></button>
+            <button id="reading-script" class="menu-option" type="button"><span>📖</span><strong>독해 연습</strong><small id="reading-script-copy">독해로 분류한 스크립트를 문장별로 읽기</small></button>
+            <button id="listening-script" class="menu-option" type="button"><span>🎧</span><strong>청해 연습</strong><small id="script-tile-copy">청해로 분류한 스크립트를 TTS로 듣기</small></button>
           </div>
         </section>
       </div>
     </section>
 ${scriptViewHtml}
+    <section id="achievements-view" class="achievements-view page-view" hidden>
+      <div class="intro"><h1>업적</h1><p class="subtitle">달성한 업적과 달성 날짜를 확인해요.</p></div>
+      <p id="achievement-summary" class="achievement-summary"></p>
+      <div id="achievement-list"></div>
+    </section>
     <section id="radio-view" class="radio-view page-view" hidden>
-      <button id="radio-back" class="back-button" type="button">← 청해 연습</button>
+      <button id="radio-back" class="back-button" type="button">← 청해/독해</button>
       <div class="intro"><h1>실시간 라디오</h1><p class="subtitle">NHK WORLD RADIO JAPAN 일본어 방송을 들으며 귀를 열어요.</p></div>
       <section class="radio-player" aria-label="라디오 플레이어">
         <div class="radio-status-row"><span id="radio-dot" class="radio-dot" aria-hidden="true"></span><strong id="radio-status" aria-live="polite">정지됨</strong></div>
@@ -192,6 +216,9 @@ ${scriptViewHtml}
         <label class="setting-row"><span><strong>가사 글꼴 크기</strong><small id="jpop-font-size-value"></small></span><input id="setting-jpop-font-size" class="range-input" type="range" min="${JPOP_FONT_MIN}" max="${JPOP_FONT_MAX}" step="1" aria-label="JPOP 가사 글꼴 크기"></label>
         <p id="jpop-font-preview" class="jpop-font-preview" lang="ja">今日も一日がんばろう<br>明日はきっといい天気</p>
       </section>
+      <section class="settings-group"><h2>글자 크기</h2>
+        ${(Object.keys(TEXT_SIZES) as TextSizeKind[]).map((kind) => `<label class="setting-row"><span><strong>${TEXT_SIZES[kind].label}</strong><small id="text-size-${kind}-value"></small></span><input id="setting-text-size-${kind}" class="range-input" type="range" min="${TEXT_SIZES[kind].min}" max="${TEXT_SIZES[kind].max}" step="1" aria-label="${TEXT_SIZES[kind].label} 글자 크기"></label>`).join('')}
+      </section>
       <section class="settings-group"><h2>퀴즈 문제 수</h2>
         <label class="setting-row"><span><strong>뜻 고르기</strong></span><select data-quiz-count="meaning" aria-label="뜻 고르기 문제 수"></select></label>
         <label class="setting-row"><span><strong>단어 고르기</strong></span><select data-quiz-count="word" aria-label="단어 고르기 문제 수"></select></label>
@@ -213,11 +240,11 @@ ${scriptViewHtml}
       <div class="mark-controls" aria-label="학습 결과 표시"><button class="mark-button hard" data-mark="hard" type="button"><b>⚡</b>어려움<small>10분 후</small></button><button class="mark-button good" data-mark="good" type="button"><b>✓</b>좋음<small>1일 후</small></button><button class="mark-button easy" data-mark="easy" type="button"><b>✦</b>쉬움<small>7일 후</small></button></div>
       <section id="empty-state" class="empty-state" hidden><span>✦</span><h2 id="empty-title">이번 세션을 마쳤어요</h2><p id="empty-message">다음에 다시 만나요.</p><button id="empty-home" class="primary-button" type="button">메인 메뉴</button></section>
     </section>
-    <section id="quiz" class="quiz-view" hidden><button id="quiz-home" class="back-button" type="button">← 메인 메뉴</button><div id="quiz-play"><div class="quiz-title-row"><h1 id="quiz-title"></h1><span id="quiz-difficulty" class="quiz-difficulty" hidden>고난이도</span></div><div class="quiz-progress"><span id="quiz-counter"></span><span id="quiz-total"></span></div><div id="quiz-progress" class="quiz-answer-markers" aria-label="문제별 정답 여부"></div><p id="quiz-instruction" class="subtitle"></p><div class="question-card"><p id="question" class="quiz-question"></p><button id="listen-again" class="listen-button" type="button" hidden>🔊 다시 듣기</button></div><div id="options" class="quiz-options"></div><p id="feedback" class="quiz-feedback" aria-live="polite">보기를 선택하고 정답 확인을 눌러요.</p><button id="quiz-next" class="primary-button" type="button" disabled>정답 확인</button><div id="quiz-word-card" class="quiz-word-card" aria-label="방금 푼 단어 카드" hidden></div></div><div id="quiz-result" hidden><h1>퀴즈 결과</h1><p id="quiz-score" class="quiz-score"></p><p id="quiz-grade" class="quiz-grade"></p><p id="quiz-xp" class="quiz-xp"></p><p id="quiz-xp-detail" class="quiz-xp-detail"></p><p id="quiz-message" class="subtitle"></p><div id="quiz-review" class="quiz-review"></div><button id="quiz-retry" class="primary-button" type="button">같은 퀴즈 다시 풀기</button><button id="quiz-result-home" class="secondary-button" type="button">메인 메뉴</button></div></section>
-    <footer id="jlpt-dday" class="footer"></footer>
+    <section id="quiz" class="quiz-view" hidden><button id="quiz-home" class="back-button" type="button">← 퀴즈 선택</button><div id="quiz-play"><div class="quiz-title-row"><h1 id="quiz-title"></h1><span id="quiz-difficulty" class="quiz-difficulty" hidden>고난이도</span></div><div class="quiz-progress"><span id="quiz-counter"></span><span id="quiz-total"></span></div><div id="quiz-progress" class="quiz-answer-markers" aria-label="문제별 정답 여부"></div><p id="quiz-instruction" class="subtitle"></p><div class="question-card"><p id="question" class="quiz-question"></p><button id="listen-again" class="listen-button" type="button" hidden>🔊 다시 듣기</button></div><div id="options" class="quiz-options"></div><p id="feedback" class="quiz-feedback" aria-live="polite">보기를 선택하고 정답 확인을 눌러요.</p><button id="quiz-next" class="primary-button" type="button" disabled>정답 확인</button><div id="quiz-word-card" class="quiz-word-card" aria-label="방금 푼 단어 카드" hidden></div></div><div id="quiz-result" hidden><h1>퀴즈 결과</h1><p id="quiz-score" class="quiz-score"></p><p id="quiz-grade" class="quiz-grade"></p><p id="quiz-xp" class="quiz-xp"></p><p id="quiz-xp-detail" class="quiz-xp-detail"></p><p id="quiz-message" class="subtitle"></p><div id="quiz-review" class="quiz-review"></div><button id="quiz-retry" class="primary-button" type="button">같은 퀴즈 다시 풀기</button><button id="quiz-result-home" class="secondary-button" type="button">메인 메뉴</button></div></section>
     <p id="app-version" class="app-version"></p>
     <div id="update-banner" class="update-banner" role="status" hidden><span id="update-banner-text"></span><button id="update-banner-reload" type="button">새로고침</button></div>
-    <nav class="bottom-nav" aria-label="주요 메뉴"><button id="nav-home" class="nav-item is-active" type="button" aria-current="page"><span aria-hidden="true">⌂</span>홈</button><button id="nav-scope" class="nav-item" type="button"><span aria-hidden="true">☷</span>학습 범위</button><button id="nav-settings" class="nav-item" type="button"><span aria-hidden="true">⚙</span>설정</button></nav>
+    <nav class="bottom-nav" aria-label="주요 메뉴"><button id="nav-home" class="nav-item is-active" type="button" aria-current="page"><span aria-hidden="true">⌂</span>홈</button><button id="nav-scope" class="nav-item" type="button"><span aria-hidden="true">☷</span>학습 범위</button><button id="nav-achievements" class="nav-item" type="button"><span aria-hidden="true">🏆</span>업적</button><button id="nav-settings" class="nav-item" type="button"><span aria-hidden="true">⚙</span>설정</button></nav>
+    <div id="achievement-toast" class="achievement-toast" role="status" aria-live="polite" hidden></div>
     <p id="status" class="sr-only" aria-live="polite"></p>
   </main>`
 
@@ -244,8 +271,10 @@ const storyView = $('#story-view')
 const jpopView = $('#jpop-view')
 const radioView = $('#radio-view')
 const scriptView = $('#script-view')
-const scripts = initScriptView({ onBack: () => showListeningMenu(), onCountChange: (count) => { $('#script-tile-copy').textContent = count ? `저장된 스크립트 ${count}개` : '붙여 넣은 스크립트를 TTS로 연습' } })
+const scripts = initScriptView({ onBack: () => showListeningMenu(), awardXp: (amount) => awardXp(amount), onCountChange: (counts) => { $('#script-manage-copy').textContent = counts.total ? `저장된 스크립트 ${counts.total}개 · 등록 · 수정 · 내보내기` : '스크립트 등록 · 수정 · 내보내기'; $('#script-tile-copy').textContent = counts.listening ? `청해 스크립트 ${counts.listening}개` : '청해로 분류한 스크립트를 TTS로 듣기'; $('#reading-script-copy').textContent = counts.reading ? `독해 스크립트 ${counts.reading}개` : '독해로 분류한 스크립트를 문장별로 읽기' } })
 const listeningModes = $('#listening-modes')
+const jlptDday = $('#jlpt-dday')
+const achievementsView = $('#achievements-view')
 const jpopLyricsPanel = $('#jpop-lyrics-panel')
 const storyCreatePanel = $('#story-create-panel')
 const storyListPanel = $('#story-list-panel')
@@ -274,6 +303,7 @@ let settings: AppSettings = { ...DEFAULT_SETTINGS }
 let dailySessions: Record<string, DailySession> = {}
 let calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
 let quizMode: QuizMode = 'meaning'
+let quizFullScope = false // 퀴즈를 시작할 때 학습 범위가 '전체'였는지(업적 조건)
 let questions: Question[] = []
 let answers: Array<number | null> = []
 let quizChecked: boolean[] = []
@@ -284,7 +314,7 @@ let quizXpChange = 0
 let quizBaseXp = 0
 let quizGradeBonus = 0
 let quizHistory: QuizHistoryEntry[] = []
-let gameState: GameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], patternMissionDays: [], quizAnswersByDay: {} }
+let gameState: GameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], patternMissionDays: [], quizAnswersByDay: {}, achievements: {} }
 let savedStories: StoredStory[] = loadStories()
 let selectedStoryWordIds = new Set<number>()
 let currentStory: StoredStory | null = null
@@ -303,6 +333,21 @@ function clampJpopFontSize(value: unknown) {
 }
 
 /** JPOP 가사 글꼴 크기를 화면(CSS 변수)과 설정 슬라이더에 반영한다. */
+function clampTextSize(kind: TextSizeKind, value: unknown) {
+  const { min, max } = TEXT_SIZES[kind]
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : min
+}
+
+function applyTextSizes() {
+  for (const kind of Object.keys(TEXT_SIZES) as TextSizeKind[]) {
+    const info = TEXT_SIZES[kind]
+    const value = settings[info.key]
+    document.documentElement.style.setProperty(info.cssVar, `${value}px`)
+    ;($(`#setting-text-size-${kind}`) as HTMLInputElement).value = String(value)
+    $(`#text-size-${kind}-value`).textContent = `${value}px${value === info.min ? ' (기본)' : ''}`
+  }
+}
+
 function applyJpopFontSize() {
   document.documentElement.style.setProperty('--jpop-font-size', `${settings.jpopFontSize}px`)
   const slider = $('#setting-jpop-font-size') as HTMLInputElement
@@ -449,6 +494,9 @@ function loadUserSettings() {
       autoShowExamples: typeof saved.autoShowExamples === 'boolean' ? saved.autoShowExamples : DEFAULT_SETTINGS.autoShowExamples,
       darkMode: typeof saved.darkMode === 'boolean' ? saved.darkMode : DEFAULT_SETTINGS.darkMode,
       jpopFontSize: clampJpopFontSize(saved.jpopFontSize),
+      exampleFontSize: clampTextSize('example', saved.exampleFontSize),
+      readingFontSize: clampTextSize('reading', saved.readingFontSize),
+      listeningFontSize: clampTextSize('listening', saved.listeningFontSize),
       quizCounts: Object.fromEntries(QUIZ_MODES.map((mode) => {
         const count = saved.quizCounts?.[mode]
         return [mode, QUIZ_COUNTS.includes(count ?? -1) ? count! : DEFAULT_SETTINGS.quizCounts[mode]]
@@ -462,6 +510,7 @@ function loadUserSettings() {
   ;($('#setting-dark-mode') as HTMLInputElement).checked = settings.darkMode
   applyTheme()
   applyJpopFontSize()
+  applyTextSizes()
   renderSettings()
   updateQuizModeCounts()
   renderScopeOptions()
@@ -623,7 +672,9 @@ function formatBuildTime(iso: string) {
 }
 
 function renderAppVersion() {
-  $('#app-version').textContent = `v ${APP_VERSION}${formatBuildTime(APP_BUILT_AT) ? ` · ${formatBuildTime(APP_BUILT_AT)} 빌드` : ''}`
+  const text = `v ${APP_VERSION}${formatBuildTime(APP_BUILT_AT) ? ` · ${formatBuildTime(APP_BUILT_AT)} 빌드` : ''}`
+  $('#app-version').textContent = text
+  $('#opening-version').textContent = text
 }
 
 let latestVersion = ''
@@ -680,8 +731,9 @@ function loadGameState() {
       quizMissionDays: Array.isArray(saved.quizMissionDays) ? saved.quizMissionDays.filter((date): date is string => typeof date === 'string') : [],
       patternMissionDays: Array.isArray(saved.patternMissionDays) ? saved.patternMissionDays.filter((date): date is string => typeof date === 'string') : [],
       quizAnswersByDay: saved.quizAnswersByDay && typeof saved.quizAnswersByDay === 'object' ? saved.quizAnswersByDay : {},
+      achievements: saved.achievements && typeof saved.achievements === 'object' ? Object.fromEntries(Object.entries(saved.achievements).filter(([, value]) => typeof value === 'string' && !Number.isNaN(Date.parse(value)))) : {},
     }
-  } catch { gameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], patternMissionDays: [], quizAnswersByDay: {} } }
+  } catch { gameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], patternMissionDays: [], quizAnswersByDay: {}, achievements: {} } }
 }
 
 function awardXp(amount: number) {
@@ -694,19 +746,149 @@ function claimDailyMission(key: 'attendanceDays' | 'wordMissionDays' | 'quizMiss
   if (gameState[key].includes(today)) return
   gameState[key].push(today)
   awardXp(xp)
+  syncAchievements()
 }
+
+// ---------- 업적 ----------
+let achievementToastsOn = false // 앱을 열 때 한꺼번에 소급 달성되는 업적은 알림을 띄우지 않는다
+let achievementToastTimer = 0
+
+function achievementLabels(id: string): { name: string } {
+  const [kind, a, b] = id.split(':')
+  if (kind === 'level') return { name: `레벨 ${a} 달성` }
+  if (kind === 'quiz') return { name: `${quizModeLabel(a as QuizMode)} ${b}점 (30문제)` }
+  return { name: `목표 ${a}일 연속 달성` }
+}
+
+function showAchievementToast(id: string) {
+  if (!achievementToastsOn) return
+  const toast = $('#achievement-toast')
+  toast.textContent = `🏆 업적 달성: ${achievementLabels(id).name}`
+  toast.hidden = false
+  window.clearTimeout(achievementToastTimer)
+  achievementToastTimer = window.setTimeout(() => { toast.hidden = true }, 4200)
+}
+
+function unlockAchievement(id: string, when = new Date()) {
+  if (gameState.achievements[id]) return
+  gameState.achievements[id] = when.toISOString()
+  saveGameState()
+  showAchievementToast(id)
+}
+
+function dayNumber(dateKey: string) {
+  const [year, month, day] = dateKey.split('-').map(Number)
+  return Math.round(Date.UTC(year, month - 1, day) / 86_400_000)
+}
+
+/** '오늘의 학습 목표'(단어 목표) 달성일을 연속 구간으로 묶는다. */
+function goalRuns() {
+  const days = [...new Set(gameState.wordMissionDays)].sort()
+  const runs: string[][] = []
+  for (const day of days) {
+    const last = runs[runs.length - 1]
+    if (last && dayNumber(day) - dayNumber(last[last.length - 1]) === 1) last.push(day)
+    else runs.push([day])
+  }
+  return runs
+}
+
+/** 오늘(또는 어제)까지 이어지고 있는 연속 달성일 수. */
+function currentGoalStreak() {
+  const run = goalRuns().pop()
+  if (!run) return 0
+  const gap = dayNumber(localDateKey()) - dayNumber(run[run.length - 1])
+  return gap <= 1 ? run.length : 0
+}
+
+function syncAchievements() {
+  const { level } = levelInfo()
+  for (const target of LEVEL_ACHIEVEMENTS) if (level >= target) unlockAchievement(`level:${target}`)
+  // 연속 달성은 기록된 날짜로 소급해서, 달성한 그날을 달성일로 남긴다.
+  for (const run of goalRuns()) {
+    for (const target of STREAK_ACHIEVEMENTS) {
+      const id = `streak:${target}`
+      if (run.length >= target && !gameState.achievements[id]) {
+        const [year, month, day] = run[target - 1].split('-').map(Number)
+        unlockAchievement(id, new Date(year, month - 1, day, 12))
+      }
+    }
+  }
+}
+
+/** 퀴즈 업적: 30문제를 학습 범위 '전체'로 풀어 90·95·100점 이상을 받으면 그 유형의 업적이 열린다. */
+function isFullScope(mode: QuizMode) {
+  if (mode === 'pattern1' || mode === 'pattern2') return patternCategoryList().every((category) => scopeSelection.patternCategories.includes(category))
+  const sources = getScopeValues('sources')
+  if (!sources.every((source) => scopeSelection.sources.includes(source))) return false
+  if (!getScopeValues('partsOfSpeech').every((value) => scopeSelection.partsOfSpeech.includes(value))) return false
+  return sources.filter((source) => source !== '알짜 보카').every((source) => {
+    const selected = scopeSelection.sourceCategories[source] ?? scopeSelection.categories
+    return [...new Set(words.filter((word) => word.source === source).map((word) => word.category))].every((category) => selected.includes(category))
+  })
+}
+
+function checkQuizAchievements(mode: QuizMode, questionCount: number, score: number, fullScope: boolean) {
+  if (!fullScope || questionCount !== QUIZ_ACHIEVEMENT_COUNT) return
+  for (const target of QUIZ_ACHIEVEMENT_SCORES) if (score >= target) unlockAchievement(`quiz:${mode}:${target}`)
+}
+
+function formatAchievementDate(iso: string) {
+  const date = new Date(iso)
+  return `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, '0')}.${String(date.getDate()).padStart(2, '0')}`
+}
+
+function renderAchievements() {
+  const list = $('#achievement-list')
+  const { level } = levelInfo()
+  const streak = currentGoalStreak()
+  let total = 0
+  let done = 0
+  const sections: HTMLElement[] = []
+  const makeSection = (title: string, note: string, items: { id: string; name: string; progress: string }[]) => {
+    const section = document.createElement('section'); section.className = 'achievement-section'
+    const heading = document.createElement('h2'); heading.textContent = title; section.append(heading)
+    if (note) { const small = document.createElement('p'); small.className = 'achievement-note'; small.textContent = note; section.append(small) }
+    const grid = document.createElement('div'); grid.className = 'achievement-grid'
+    for (const item of items) {
+      const unlocked = gameState.achievements[item.id]
+      total += 1; if (unlocked) done += 1
+      const card = document.createElement('div'); card.className = `achievement-item${unlocked ? ' is-unlocked' : ''}`
+      card.dataset.id = item.id
+      const icon = document.createElement('span'); icon.className = 'achievement-icon'; icon.textContent = unlocked ? '🏆' : '🔒'
+      const name = document.createElement('strong'); name.textContent = item.name
+      const state = document.createElement('small'); state.textContent = unlocked ? `${formatAchievementDate(unlocked)} 달성` : item.progress
+      card.append(icon, name, state); grid.append(card)
+    }
+    section.append(grid); sections.push(section)
+  }
+  makeSection('레벨', '', LEVEL_ACHIEVEMENTS.map((target) => ({ id: `level:${target}`, name: `레벨 ${target}`, progress: `현재 레벨 ${level}` })))
+  const quizModes: QuizMode[] = ['meaning', 'word', 'listening', 'kanjiReading', 'kanjiWriting', 'context', 'pattern1', 'pattern2']
+  for (const mode of quizModes) {
+    makeSection(`퀴즈 · ${quizModeLabel(mode)}`, '30문제 · 학습 범위 전체에서만 달성돼요', QUIZ_ACHIEVEMENT_SCORES.map((score) => ({ id: `quiz:${mode}:${score}`, name: `${score}점`, progress: '미달성' })))
+  }
+  makeSection('매일 학습 목표', `오늘의 학습 목표(단어 ${WORD_GOAL}개)를 연속으로 달성해요 · 현재 ${streak}일 연속`, STREAK_ACHIEVEMENTS.map((target) => ({ id: `streak:${target}`, name: `연속 ${target}일`, progress: `현재 ${Math.min(streak, target)} / ${target}일` })))
+  $('#achievement-summary').textContent = `달성 ${done} / ${total}`
+  list.replaceChildren(...sections)
+}
+
+/** 3레벨마다 호칭과 이미지(/img/level/1.png ~ 10.png)가 바뀐다. 30레벨을 넘으면 마지막 단계를 쓴다. */
+function levelTier(level: number) { return Math.min(LEVEL_TITLES.length, Math.floor((level - 1) / 3) + 1) }
 
 function levelInfo() {
   let level = 1
   let progressXp = gameState.totalXp
   let nextLevelXp = 50
   while (progressXp >= nextLevelXp) { progressXp -= nextLevelXp; level += 1; nextLevelXp = level * 50 }
-  const title = level >= 20 ? '마스터' : level >= 11 ? '숙련' : level >= 6 ? '견습' : '초보'
-  return { level, title, progressXp, nextLevelXp }
+  const tier = levelTier(level)
+  return { level, title: LEVEL_TITLES[tier - 1], tier, progressXp, nextLevelXp }
 }
 
 function renderGameProfile() {
-  const { level, title, progressXp, nextLevelXp } = levelInfo()
+  const { level, title, tier, progressXp, nextLevelXp } = levelInfo()
+  const levelImage = `${import.meta.env.BASE_URL}img/level/${tier}.png`
+  for (const image of document.querySelectorAll<HTMLImageElement>('.header-avatar, .level-dialog-avatar')) { image.src = levelImage; image.alt = `${title} (레벨 ${level})` }
+  syncAchievements()
   $('#level-trigger-title').textContent = `Lv. ${level} ${title}`
   $('#level-trigger-xp').textContent = `${progressXp} / ${nextLevelXp} XP`
   $('#level-trigger-fill').style.width = `${Math.min(100, progressXp / nextLevelXp * 100)}%`
@@ -816,13 +998,13 @@ function saveQuizResult() {
 }
 
 function resetLearningData(kind: 'marks' | 'daily' | 'quiz' | 'all') {
-  const labels = { marks: '단어 학습 데이터', daily: '날짜별 단어 학습 기록', quiz: '퀴즈 이력', all: '전체 학습 데이터, 별점, 청취 기록과 경험치' }
+  const labels = { marks: '단어 학습 데이터', daily: '날짜별 단어 학습 기록', quiz: '퀴즈 이력', all: '전체 학습 데이터, 별점, 청취 기록, 경험치와 업적' }
   if (!window.confirm(`${labels[kind]}을(를) 초기화할까요? 이 작업은 되돌릴 수 없습니다.`)) return
   if (kind === 'marks' || kind === 'all') { marks = {}; localStorage.removeItem(MARKS_KEY) }
   if (kind === 'daily' || kind === 'all') { dailySessions = {}; localStorage.removeItem(DAILY_SESSIONS_KEY) }
   if (kind === 'quiz' || kind === 'all') { quizHistory = []; localStorage.removeItem(QUIZ_HISTORY_KEY) }
   if (kind === 'all') {
-    gameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], patternMissionDays: [], quizAnswersByDay: {} }
+    gameState = { totalXp: 0, attendanceDays: [], wordMissionDays: [], quizMissionDays: [], patternMissionDays: [], quizAnswersByDay: {}, achievements: {} }
     localStorage.removeItem(GAME_STATE_KEY)
     stars = {}; localStorage.removeItem(STARS_KEY); renderStarScopeOptions()
     radioStats = emptyRadioStats(); localStorage.removeItem(RADIO_STATS_KEY); renderRadioStats()
@@ -1045,7 +1227,7 @@ function renderJpopLyrics() {
 }
 
 function showJpopPage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; radioView.hidden = true; scriptView.hidden = true; scripts.stop(); jpopView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; radioView.hidden = true; scriptView.hidden = true; achievementsView.hidden = true; scripts.stop(); jpopView.hidden = false
   $('#jpop-status').textContent = jpopSongs.length ? '' : '표시할 가사가 없어요. 데이터 파일을 확인해 주세요.'
   renderJpopArtistOptions(); renderJpopSongOptions(); setActiveNav('nav-home')
 }
@@ -1110,6 +1292,7 @@ function renderMonthlyCalendar() {
 function showHomeSubview(view: 'quiz' | 'review' | 'listening') {
   homeMenu.hidden = true
   homeGoal.hidden = true
+  jlptDday.hidden = true
   learningDashboard.hidden = true
   homeSubview.hidden = false
   quizModes.hidden = view !== 'quiz'
@@ -1252,6 +1435,7 @@ function injectDueWords() {
 
 function startStudy(mode: StudyMode = 'today') {
   studyMode = mode
+  $('#back-home').textContent = mode === 'review' || mode === 'weak' || mode === 'star' ? '← 복습 세션' : '← 메인 메뉴'
   if (mode === 'star') {
     deck = shuffled(starredItems())
   } else {
@@ -1290,19 +1474,20 @@ function partOfSpeechGroup(word: Word) { return isVerb(word) ? VERB_POS[0] : wor
 function lastKana(word: Word) { return Array.from((word.reading || word.word).trim()).pop() ?? '' }
 
 /**
- * 오답 보기로 쓸 수 있는지: 정답과 같은 품사여야 하고, 정답이 동사이면 읽기의 마지막 글자까지 같아야 한다.
- * (예: 정답이 くる 이면 る로 끝나는 동사만) 문형은 문형끼리만 비교한다.
+ * 오답 보기로 쓸 수 있는지: 모든 퀴즈에서 정답과 같은 품사여야 한다. 동사의 어미 제약(읽기의 마지막 글자까지 같아야 함,
+ * 예: 정답이 くる 이면 る로 끝나는 동사만)은 '한자 읽기·표기 공략'에만 적용한다. 문형은 문형끼리만 비교한다.
  */
-function fitsAnswerKind(answer: Word, candidate: Word) {
+function fitsAnswerKind(answer: Word, candidate: Word, mode: QuizMode) {
   if (isPattern(answer) || isPattern(candidate)) return isPattern(answer) === isPattern(candidate)
   if (partOfSpeechGroup(candidate) !== partOfSpeechGroup(answer)) return false
+  if (mode !== 'kanjiReading' && mode !== 'kanjiWriting') return true
   return !isVerb(answer) || lastKana(candidate) === lastKana(answer)
 }
 
 function makeQuestions(mode: QuizMode, questionCount: number): Question[] {
   const poolWords = quizPool(mode)
   const made: Question[] = []
-  // 같은 품사(동사는 같은 어미)의 보기를 4개 채울 수 없는 단어는 건너뛰고, 다음 후보로 문제 수를 채운다.
+  // 같은 품사(한자 읽기·표기 공략의 동사는 같은 어미)의 보기를 4개 채울 수 없는 단어는 건너뛰고, 다음 후보로 문제 수를 채운다.
   for (const answer of shuffled(poolWords)) {
     if (made.length >= questionCount) break
     const examples = examplesById.get(answer.id) ?? []
@@ -1313,7 +1498,7 @@ function makeQuestions(mode: QuizMode, questionCount: number): Question[] {
     const core = (word: Word) => word.word.replace(/\([^)]*\)|お\/ご|[～\s]/g, '')
     const overlaps = (word: Word) => isPattern(word) && core(word).length >= 2 && core(answer).length >= 2 && (core(word).includes(core(answer)) || core(answer).includes(core(word)))
     const similarity = (word: Word) => isPattern(word) ? Number(word.category !== answer.category) + 2 * Number(word.word.startsWith('～') !== answer.word.startsWith('～')) : 0
-    const candidates = poolWords.filter((word) => word.id !== answer.id && fitsAnswerKind(answer, word) && quizOptionLabel(word, mode) !== answerLabel && (!isPattern(word) || word.word !== answer.word) && !overlaps(word))
+    const candidates = poolWords.filter((word) => word.id !== answer.id && fitsAnswerKind(answer, word, mode) && quizOptionLabel(word, mode) !== answerLabel && (!isPattern(word) || word.word !== answer.word) && !overlaps(word))
     const distractors = shuffled(candidates).sort((a, b) => similarity(a) - similarity(b)).filter((word, index, options) => options.findIndex((candidate) => quizOptionLabel(candidate, mode) === quizOptionLabel(word, mode)) === index).slice(0, 4)
     if (distractors.length === 4) made.push({ answer, options: shuffled([answer, ...distractors]), example })
   }
@@ -1326,6 +1511,7 @@ function startQuiz(mode: QuizMode) {
   if (available < 10) { $('#status').textContent = `퀴즈를 시작하려면 현재 학습 범위에 출제 가능한 ${subject}이(가) 10개 이상 필요해요.`; return }
   const nextQuestions = makeQuestions(mode, Math.min(settings.quizCounts[mode], available))
   if (nextQuestions.length < 10) { $('#status').textContent = '현재 학습 범위에서 5지선다 문제를 10개 이상 만들 수 없어요. 학습 범위를 넓혀 주세요.'; return }
+  quizFullScope = isFullScope(mode)
   quizMode = mode; questions = nextQuestions; answers = Array(questions.length).fill(null); quizChecked = Array(questions.length).fill(false); quizIndex = 0; quizDone = false; quizResultProcessed = false; quizXpChange = 0; quizBaseXp = 0; quizGradeBonus = 0
   home.hidden = true; study.hidden = true; quiz.hidden = false
   renderQuiz(true)
@@ -1359,6 +1545,7 @@ function renderQuiz(announceListening = false) {
       if (gameState.quizAnswersByDay[today] >= QUIZ_GOAL) claimDailyMission('quizMissionDays', GOAL_XP)
       quizXpChange = gameState.totalXp - xpBefore
       saveQuizResult(); quizResultProcessed = true; renderDashboard()
+      checkQuizAchievements(quizMode, questions.length, score, quizFullScope)
     }
     const gradeMessages: Record<string, string> = {
       S: '완벽해요! 모든 문제를 맞혔어요. 지금 실력이 정말 탄탄해요!',
@@ -1491,7 +1678,7 @@ function quizOptionLabel(word: Word, mode: QuizMode) {
   return word.meaning
 }
 
-// ---------- 청해 연습: 실시간 라디오 ----------
+// ---------- 청해/독해: NHK 실시간 라디오 ----------
 let radioStats: RadioStats = { byDay: {}, totalSeconds: 0, xpBlocks: 0 }
 let radioState: RadioState = 'idle'
 let radioAudio: HTMLAudioElement | null = null
@@ -1594,7 +1781,7 @@ function setRadioState(state: RadioState, message = '') {
   toggle.textContent = active ? '⏸ 일시정지' : state === 'error' ? '↻ 다시 시도' : '▶ 재생'
   toggle.setAttribute('aria-pressed', String(active))
   const error = $('#radio-error'); error.textContent = state === 'error' ? message : ''; error.hidden = state !== 'error'
-  $('#listening-tile-copy').textContent = state === 'playing' || state === 'buffering' ? '● 라디오 재생 중' : '라디오 · 스크립트'
+  $('#listening-tile-copy').textContent = state === 'playing' || state === 'buffering' ? '● 라디오 재생 중' : '뉴스 · 라디오 · 스크립트'
   if (state !== 'playing' && state !== 'buffering') radioLastWall = 0
   if (state === 'paused' || state === 'error' || state === 'idle') saveRadioStats()
 }
@@ -1702,21 +1889,26 @@ function pauseRadio() {
 }
 
 function showRadioPage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; scriptView.hidden = true; scripts.stop(); radioView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; scriptView.hidden = true; achievementsView.hidden = true; scripts.stop(); radioView.hidden = false
   setActiveNav('nav-home'); renderRadioStats()
 }
 
-function showScriptPage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = false
-  setActiveNav('nav-home'); void scripts.show()
+function showAchievementsPage() {
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; scripts.stop(); achievementsView.hidden = false
+  setActiveNav('nav-achievements'); renderAchievements(); window.scrollTo({ top: 0 })
+}
+
+function showScriptPage(mode: 'listening' | 'reading' | 'manage') {
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; achievementsView.hidden = true; scriptView.hidden = false
+  setActiveNav('nav-home'); void scripts.show(mode)
 }
 
 function showListeningMenu() { goHome(); showHomeSubview('listening') }
 
 function goHome() {
-  home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; scripts.stop()
+  home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; achievementsView.hidden = true; scripts.stop()
   homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true; listeningModes.hidden = true
-  homeGoal.hidden = false; learningDashboard.hidden = false
+  homeGoal.hidden = false; jlptDday.hidden = false; learningDashboard.hidden = false
   setActiveNav('nav-home')
   const now = new Date(); calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1)
   updateMenuCounts()
@@ -1732,23 +1924,26 @@ function setActiveNav(id: string) {
 }
 
 function showScopePage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; scripts.stop(); scopeView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; achievementsView.hidden = true; scripts.stop(); scopeView.hidden = false
   renderScopeOptions(); setActiveNav('nav-scope')
 }
 
 function showSettingsPage() {
-  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; scripts.stop(); settingsView.hidden = false
+  home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; achievementsView.hidden = true; scripts.stop(); settingsView.hidden = false
   setActiveNav('nav-settings')
 }
 
 $('#nav-home').addEventListener('click', goHome)
 $('#nav-scope').addEventListener('click', showScopePage)
 $('#nav-settings').addEventListener('click', showSettingsPage)
+$('#nav-achievements').addEventListener('click', showAchievementsPage)
 $('#tile-jpop').addEventListener('click', showJpopPage)
 $('#update-banner-reload').addEventListener('click', reloadForUpdate)
 $('#tile-listening').addEventListener('click', () => showHomeSubview('listening'))
 $('#listening-radio').addEventListener('click', showRadioPage)
-$('#listening-script').addEventListener('click', showScriptPage)
+$('#listening-script').addEventListener('click', () => showScriptPage('listening'))
+$('#reading-script').addEventListener('click', () => showScriptPage('reading'))
+$('#script-manage').addEventListener('click', () => showScriptPage('manage'))
 $('#radio-back').addEventListener('click', showListeningMenu)
 $('#radio-toggle').addEventListener('click', () => { if (radioState === 'playing' || radioState === 'buffering' || radioState === 'loading') pauseRadio(); else void startRadio() })
 window.addEventListener('pagehide', saveRadioStats)
@@ -1817,6 +2012,12 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-scope-a
 $('#setting-auto-play').addEventListener('change', (event) => { settings.autoPlayWord = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
 $('#setting-auto-examples').addEventListener('change', (event) => { settings.autoShowExamples = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
 $('#setting-jpop-font-size').addEventListener('input', (event) => { settings.jpopFontSize = clampJpopFontSize(Number((event.currentTarget as HTMLInputElement).value)); saveSettings(); applyJpopFontSize() })
+for (const kind of Object.keys(TEXT_SIZES) as TextSizeKind[]) {
+  $(`#setting-text-size-${kind}`).addEventListener('input', (event) => {
+    settings[TEXT_SIZES[kind].key] = clampTextSize(kind, Number((event.currentTarget as HTMLInputElement).value))
+    saveSettings(); applyTextSizes()
+  })
+}
 $('#setting-dark-mode').addEventListener('change', (event) => { settings.darkMode = (event.currentTarget as HTMLInputElement).checked; saveSettings(); applyTheme() })
 for (const select of document.querySelectorAll<HTMLSelectElement>('[data-quiz-count]')) {
   select.addEventListener('change', () => {
@@ -1824,8 +2025,12 @@ for (const select of document.querySelectorAll<HTMLSelectElement>('[data-quiz-co
     saveSettings(); updateQuizModeCounts()
   })
 }
-$('#back-home').addEventListener('click', goHome)
-$('#empty-home').addEventListener('click', goHome)
+function leaveStudy() {
+  goHome()
+  if (studyMode === 'review' || studyMode === 'weak' || studyMode === 'star') showHomeSubview('review')
+}
+$('#back-home').addEventListener('click', leaveStudy)
+$('#empty-home').addEventListener('click', leaveStudy)
 flashcard.addEventListener('click', () => { if (deck[cardIndex]) { revealed = !revealed; renderCard() } })
 $('#toggle-examples').addEventListener('click', () => { examplesVisible = !examplesVisible; renderCard() })
 $('#speak').addEventListener('click', () => {
@@ -1842,8 +2047,9 @@ document.querySelectorAll<HTMLButtonElement>('[data-mark]').forEach((button) => 
   if (nextWord && settings.autoPlayWord) speakJapaneseText(wordSpeech(nextWord))
 }))
 $('#listen-again').addEventListener('click', speakQuizQuestion)
-$('#quiz-home').addEventListener('click', goHome)
-$('#quiz-result-home').addEventListener('click', goHome)
+function leaveQuiz() { goHome(); showHomeSubview('quiz') }
+$('#quiz-home').addEventListener('click', leaveQuiz)
+$('#quiz-result-home').addEventListener('click', leaveQuiz)
 $('#quiz-retry').addEventListener('click', () => startQuiz(quizMode))
 $('#quiz-next').addEventListener('click', () => {
   if (answers[quizIndex] === null) return
@@ -1916,6 +2122,7 @@ async function initialize() {
   renderRadioStats()
   window.setInterval(radioTick, 1000)
   claimDailyMission('attendanceDays', 5)
+  syncAchievements(); achievementToastsOn = true
   renderDailyMissions(learnedCount(getDailySession()))
   window.setTimeout(() => $('#opening').classList.add('opening-done'), 1400)
 }
