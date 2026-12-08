@@ -1,7 +1,7 @@
 // 후리가나: 형태소 분석(kuromoji) 결과를 {漢字|かんじ} 표기로 바꾸고, 화면에 <ruby>로 그린다.
 
 export type RubySegment = { text: string; ruby: string }
-type Token = { surface_form: string; reading?: string }
+export type Token = { surface_form: string; reading?: string; pos?: string; pos_detail_1?: string; basic_form?: string }
 export type Tokenizer = { tokenize(text: string): Token[] }
 export type AsyncTokenizer = { tokenize(text: string): Promise<Token[]> }
 
@@ -131,7 +131,7 @@ self.onmessage = (event) => {
     } catch (error) { self.postMessage({ type: 'error', kind: 'script', message: String((error && error.message) || error) }) }
   } else if (data.type === 'tokenize') {
     try {
-      const tokens = tokenizer.tokenize(data.text).map((token) => ({ surface_form: token.surface_form, reading: token.reading }))
+      const tokens = tokenizer.tokenize(data.text).map((token) => ({ surface_form: token.surface_form, reading: token.reading, pos: token.pos, pos_detail_1: token.pos_detail_1, basic_form: token.basic_form }))
       self.postMessage({ type: 'tokens', id: data.id, tokens })
     } catch (error) { self.postMessage({ type: 'error', kind: 'tokenize', id: data.id, message: String((error && error.message) || error) }) }
   }

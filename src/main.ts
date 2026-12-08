@@ -4,6 +4,9 @@ import type { GeneratedStory, StoryDifficulty, StoryGenerationRequest, StoryGenr
 import { loadStories, persistStories, toStoredStory } from './stories/story-storage'
 import type { StoredStory } from './stories/story-storage'
 import { initScriptView, scriptViewHtml } from './scripts/script-view'
+import { loadAsyncTokenizer } from './scripts/furigana'
+import { cleanSentence, makeOrderPuzzle, splitBunsetsu } from './quiz-order'
+import type { OrderPuzzle } from './quiz-order'
 
 type Word = {
   id: number
@@ -21,9 +24,10 @@ type Mark = 'hard' | 'good' | 'easy'
 type RecordMark = { mark: Mark; at: number }
 type ScopeKey = 'sources' | 'categories' | 'partsOfSpeech'
 type ScopeSelection = Record<ScopeKey, string[]> & { sourceCategories: Record<string, string[]>; patternCategories: string[] }
-type QuizMode = 'meaning' | 'word' | 'listening' | 'kanjiReading' | 'kanjiWriting' | 'context' | 'pattern1' | 'pattern2'
+type QuizMode = 'meaning' | 'word' | 'listening' | 'kanjiReading' | 'kanjiWriting' | 'context' | 'pattern1' | 'pattern2' | 'order'
 type StudyMode = 'today' | 'pattern' | 'review' | 'weak' | 'star'
-type Question = { answer: Word; options: Word[]; example?: Example }
+type OrderInfo = { puzzle: OrderPuzzle; meaning: string; sentence: string }
+type Question = { answer: Word; options: Word[]; example?: Example; order?: OrderInfo }
 type DailySession = { wordIds: number[]; completedIds: number[] }
 type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; darkMode: boolean; jpopFontSize: number; exampleFontSize: number; readingFontSize: number; listeningFontSize: number; quizCounts: Record<QuizMode, number> }
 type QuizHistoryEntry = { id: string; mode: QuizMode; completedAt: string; score: number; total: number }
@@ -75,7 +79,7 @@ type TextSizeKind = keyof typeof TEXT_SIZES
 const JPOP_FONT_DEFAULT = 18 // 예전 고정값은 14px였다
 const VERB_POS = ['동사', '복합동사']
 const LEVEL_TITLES = ['이세계의 길 잃은 자', '히라가나 견습생', '낡은 두루마리 낭인', '한자 결계 해독가', '어휘의 요괴 사냥꾼', '비전의 서고 수호자', '언령술사 견습', '진언의 대음양사', '천년의 대현자', '언령의 수호신']
-const QUIZ_MODE_LABELS: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성', pattern1: '문형 퀴즈 1', pattern2: '문형 퀴즈 2' }
+const QUIZ_MODE_LABELS: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성', pattern1: '문형 퀴즈 1', pattern2: '문형 퀴즈 2', order: '어순 배열' }
 function quizModeLabel(mode: QuizMode) { return QUIZ_MODE_LABELS[mode] }
 const LEVEL_ACHIEVEMENTS = [5, 10, 15, 20, 25, 30]
 const QUIZ_ACHIEVEMENT_SCORES = [90, 95, 100]
@@ -86,8 +90,8 @@ const CATEGORY_ORDER: Record<string, string[]> = {
   '한끝 기출': ['한자읽기', '표기공략', '단어형성', '문맥구성', '유의표현', '용법'],
   '한끝 예상': ['명사', '동사', 'い형용사', 'な형용사', '접두어', '접미어', '복합동사', '부사', '외래어', '유의어'],
 }
-const QUIZ_MODES: QuizMode[] = ['meaning', 'word', 'listening', 'kanjiReading', 'kanjiWriting', 'context', 'pattern1', 'pattern2']
-const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false, darkMode: false, jpopFontSize: JPOP_FONT_DEFAULT, exampleFontSize: TEXT_SIZES.example.min, readingFontSize: TEXT_SIZES.reading.min, listeningFontSize: TEXT_SIZES.listening.min, quizCounts: { meaning: 20, word: 20, listening: 20, kanjiReading: 20, kanjiWriting: 20, context: 20, pattern1: 20, pattern2: 20 } }
+const QUIZ_MODES: QuizMode[] = ['meaning', 'word', 'listening', 'kanjiReading', 'kanjiWriting', 'context', 'pattern1', 'pattern2', 'order']
+const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false, darkMode: false, jpopFontSize: JPOP_FONT_DEFAULT, exampleFontSize: TEXT_SIZES.example.min, readingFontSize: TEXT_SIZES.reading.min, listeningFontSize: TEXT_SIZES.listening.min, quizCounts: { meaning: 20, word: 20, listening: 20, kanjiReading: 20, kanjiWriting: 20, context: 20, pattern1: 20, pattern2: 20, order: 20 } }
 const root = document.querySelector<HTMLDivElement>('#app')!
 const openingNames = ['倉木麻衣', '天野愛', 'ベルダンディー']
 const openingName = openingNames[Math.floor(Math.random() * openingNames.length)]
@@ -130,6 +134,7 @@ root.innerHTML = `
             <button id="quiz-context" class="menu-option" type="button"><span>▢</span><strong>문맥구성</strong><small id="quiz-context-count">20문제 · 예문에 알맞은 단어 넣기</small></button>
             <button id="quiz-pattern1" class="menu-option" type="button"><span>文→가</span><strong>문형 퀴즈 1</strong><small id="quiz-pattern1-count">20문제 · 문형의 뜻 찾기</small></button>
             <button id="quiz-pattern2" class="menu-option" type="button"><span>▢</span><strong>문형 퀴즈 2</strong><small id="quiz-pattern2-count">20문제 · 예문 빈칸에 알맞은 문형</small></button>
+            <button id="quiz-order" class="menu-option" type="button"><span>★</span><strong>어순 배열</strong><small id="quiz-order-count">20문제 · 연속 4어절 중 ★ 자리 찾기</small></button>
           </div>
         </section>
         <section id="review-modes" class="menu-panel" hidden>
@@ -228,6 +233,7 @@ ${scriptViewHtml}
         <label class="setting-row"><span><strong>문맥구성</strong></span><select data-quiz-count="context" aria-label="문맥구성 문제 수"></select></label>
         <label class="setting-row"><span><strong>문형 퀴즈 1</strong></span><select data-quiz-count="pattern1" aria-label="문형 퀴즈 1 문제 수"></select></label>
         <label class="setting-row"><span><strong>문형 퀴즈 2</strong></span><select data-quiz-count="pattern2" aria-label="문형 퀴즈 2 문제 수"></select></label>
+        <label class="setting-row"><span><strong>어순 배열</strong></span><select data-quiz-count="order" aria-label="어순 배열 문제 수"></select></label>
       </section>
       <section class="settings-group reset-group"><h2>학습 데이터 초기화</h2><p class="subtitle">초기화한 기록은 복구할 수 없어요.</p><button class="reset-button" data-reset="marks" type="button">단어 학습 데이터 초기화</button><button class="reset-button" data-reset="daily" type="button">오늘의 단어 학습 초기화</button><button class="reset-button" data-reset="quiz" type="button">퀴즈 이력 초기화</button><button class="reset-button reset-all" data-reset="all" type="button">전체 데이터 초기화</button></section>
     </section>
@@ -535,6 +541,7 @@ function updateQuizModeCounts() {
   $('#quiz-context-count').textContent = `${settings.quizCounts.context}문제 · 예문에 알맞은 단어`
   $('#quiz-pattern1-count').textContent = `${settings.quizCounts.pattern1}문제 · 문형의 뜻 찾기`
   $('#quiz-pattern2-count').textContent = `${settings.quizCounts.pattern2}문제 · 예문 빈칸에 알맞은 문형`
+  $('#quiz-order-count').textContent = `${settings.quizCounts.order}문제 · 연속 4어절 중 ★ 자리 찾기`
 }
 
 function scopeValue(word: Word, key: ScopeKey) {
@@ -863,7 +870,7 @@ function renderAchievements() {
     section.append(grid); sections.push(section)
   }
   makeSection('레벨', '', LEVEL_ACHIEVEMENTS.map((target) => ({ id: `level:${target}`, name: `레벨 ${target}`, progress: `현재 레벨 ${level}` })))
-  const quizModes: QuizMode[] = ['meaning', 'word', 'listening', 'kanjiReading', 'kanjiWriting', 'context', 'pattern1', 'pattern2']
+  const quizModes: QuizMode[] = QUIZ_MODES
   for (const mode of quizModes) {
     makeSection(`퀴즈 · ${quizModeLabel(mode)}`, '30문제 · 학습 범위 전체에서만 달성돼요', QUIZ_ACHIEVEMENT_SCORES.map((score) => ({ id: `quiz:${mode}:${score}`, name: `${score}점`, progress: '미달성' })))
   }
@@ -966,7 +973,7 @@ function renderDashboard() {
     const count = document.createElement('strong'); count.textContent = `${item.count}개`; row.append(date, count); return row
   }) : [Object.assign(document.createElement('p'), { className: 'history-empty', textContent: '아직 학습 기록이 없어요.' })]))
   renderMonthlyCalendar()
-  const modeLabels: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성', pattern1: '문형 퀴즈 1', pattern2: '문형 퀴즈 2' }
+  const modeLabels: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성', pattern1: '문형 퀴즈 1', pattern2: '문형 퀴즈 2', order: '어순 배열' }
   const validHistory = quizHistory.slice().sort((a, b) => b.completedAt.localeCompare(a.completedAt))
   $('#dashboard-recent-quizzes').replaceChildren(...(validHistory.length ? validHistory.slice(0, 3).map((item) => {
     const row = document.createElement('div'); row.className = 'quiz-history-row'
@@ -1458,7 +1465,8 @@ function startStudy(mode: StudyMode = 'today') {
 function containsKanji(word: Word) { return /\p{Script=Han}/u.test(word.word) }
 
 /** 퀴즈 모드별로 출제할 수 있는 단어(문형) 목록. 문형 퀴즈 2는 예문에서 문형 위치를 찾은 문형만 나온다. */
-function quizPool(mode: QuizMode) {
+function quizPool(mode: QuizMode): Word[] {
+  if (mode === 'order') return [] // 어순 배열은 예문을 직접 뽑는다(orderSentences)
   if (mode === 'pattern1') return getScopedPatterns()
   if (mode === 'pattern2') return getScopedPatterns().filter((pattern) => examplesById.get(pattern.id)?.[0]?.spans?.length)
   const scopedWords = getScopedWords()
@@ -1503,6 +1511,59 @@ function makeQuestions(mode: QuizMode, questionCount: number): Question[] {
     if (distractors.length === 4) made.push({ answer, options: shuffled([answer, ...distractors]), example })
   }
   return made
+}
+
+/** 어순 배열 퀴즈에 쓸 예문(현재 학습 범위의 단어·문형 예문, 8~60자). */
+function orderSentences() {
+  const seen = new Set<string>()
+  const result: Array<{ sentence: string; meaning: string }> = []
+  for (const owner of [...getScopedWords(), ...getScopedPatterns()]) {
+    for (const item of examplesById.get(owner.id) ?? []) {
+      const sentence = cleanSentence(item.example)
+      const length = Array.from(sentence).length
+      if (length < 8 || length > 60 || seen.has(sentence)) continue
+      seen.add(sentence); result.push({ sentence, meaning: item.meaning })
+    }
+  }
+  return result
+}
+
+let orderIdSeed = -1
+function chunkAsWord(text: string): Word {
+  return { id: orderIdSeed--, word: text, reading: '', meaning: '', partOfSpeech: '', source: '', category: '', importance: null }
+}
+
+async function makeOrderQuestions(count: number): Promise<Question[]> {
+  const tokenizer = await loadAsyncTokenizer()
+  const made: Question[] = []
+  for (const { sentence, meaning } of shuffled(orderSentences())) {
+    if (made.length >= count) break
+    let puzzle: OrderPuzzle | null = null
+    try { puzzle = makeOrderPuzzle(splitBunsetsu(await tokenizer.tokenize(sentence))) } catch { continue }
+    if (!puzzle) continue
+    const options = puzzle.chunks.map(chunkAsWord)
+    made.push({ answer: options[puzzle.star], options: shuffled(options), order: { puzzle, meaning, sentence } })
+  }
+  return made
+}
+
+let orderStarting = false
+async function startOrderQuiz() {
+  if (orderStarting) return
+  if (orderSentences().length < 10) { $('#status').textContent = '어순 배열을 시작하려면 현재 학습 범위에 출제 가능한 예문이 10개 이상 필요해요.'; return }
+  orderStarting = true
+  $('#status').textContent = '어절 분석기를 준비하는 중이에요. 처음에는 몇 초 걸릴 수 있어요…'
+  try {
+    const nextQuestions = await makeOrderQuestions(settings.quizCounts.order)
+    if (nextQuestions.length < 10) { $('#status').textContent = '현재 학습 범위에서 어순 배열 문제를 10개 이상 만들 수 없어요. 학습 범위를 넓혀 주세요.'; return }
+    $('#status').textContent = ''
+    quizFullScope = isFullScope('order')
+    quizMode = 'order'; questions = nextQuestions; answers = Array(questions.length).fill(null); quizChecked = Array(questions.length).fill(false); quizIndex = 0; quizDone = false; quizResultProcessed = false; quizXpChange = 0; quizBaseXp = 0; quizGradeBonus = 0
+    home.hidden = true; study.hidden = true; quiz.hidden = false
+    renderQuiz(true)
+  } catch {
+    $('#status').textContent = '어절 분석기를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.'
+  } finally { orderStarting = false }
 }
 
 function startQuiz(mode: QuizMode) {
@@ -1567,7 +1628,7 @@ function renderQuiz(announceListening = false) {
     const review = $('#quiz-review')
   review.replaceChildren(...(missed.length ? missed.map(({ q, selected }) => {
       const item = document.createElement('article'); item.className = 'review-item'
-      const title = document.createElement('strong'); title.textContent = q.answer.reading ? `${q.answer.word} (${q.answer.reading})` : q.answer.word
+      const title = document.createElement('strong'); title.textContent = q.order ? q.order.sentence : q.answer.reading ? `${q.answer.word} (${q.answer.reading})` : q.answer.word
       const your = document.createElement('p'); your.textContent = `내 답: ${selected ? quizOptionLabel(selected, quizMode) : '선택하지 않음'}`
       const correctAnswer = document.createElement('p'); correctAnswer.textContent = `정답: ${quizOptionLabel(q.answer, quizMode)}`
       item.append(title, your, correctAnswer); return item
@@ -1576,16 +1637,22 @@ function renderQuiz(announceListening = false) {
   }
   const question = questions[quizIndex]
   if (!question) return
-  const title: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성', pattern1: '문형 퀴즈 1', pattern2: '문형 퀴즈 2' }
+  const title: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성', pattern1: '문형 퀴즈 1', pattern2: '문형 퀴즈 2', order: '어순 배열' }
   $('#quiz-title').textContent = title[quizMode]
   $('#quiz-difficulty').toggleAttribute('hidden', quizMode !== 'context')
   $('#quiz-counter').textContent = `${quizIndex + 1} / ${questions.length}`
   $('#quiz-total').textContent = `${questions.length}문제`
-  const instruction: Record<QuizMode, string> = { meaning: '일본어 단어의 뜻을 고르세요.', word: '뜻에 맞는 일본어 단어를 고르세요.', listening: '발음을 듣고 해당하는 뜻을 고르세요.', kanjiReading: '한자를 보고 요미가나를 고르세요.', kanjiWriting: '요미가나에 맞는 한자 표기를 고르세요.', context: '빈칸에 들어갈 알맞은 단어를 고르세요.', pattern1: '문형의 뜻을 고르세요.', pattern2: '빈칸에 들어갈 알맞은 문형을 고르세요.' }
+  const instruction: Record<QuizMode, string> = { meaning: '일본어 단어의 뜻을 고르세요.', word: '뜻에 맞는 일본어 단어를 고르세요.', listening: '발음을 듣고 해당하는 뜻을 고르세요.', kanjiReading: '한자를 보고 요미가나를 고르세요.', kanjiWriting: '요미가나에 맞는 한자 표기를 고르세요.', context: '빈칸에 들어갈 알맞은 단어를 고르세요.', pattern1: '문형의 뜻을 고르세요.', pattern2: '빈칸에 들어갈 알맞은 문형을 고르세요.', order: '★에 들어갈 알맞은 말을 고르세요.' }
   $('#quiz-instruction').textContent = instruction[quizMode]
   const prompt = $('#question')
   prompt.classList.toggle('meaning-question', quizMode === 'meaning' || quizMode === 'pattern1')
-  if (quizMode === 'context' && question.example) {
+  if (quizMode === 'order' && question.order) {
+    const { puzzle } = question.order
+    const sentence = document.createElement('span'); sentence.className = 'pattern-sentence order-sentence'
+    const slots = puzzle.chunks.map((_, index) => (index === puzzle.star ? '★' : '＿＿')).join(' ')
+    sentence.textContent = `${puzzle.prefix} ${slots} ${puzzle.suffix}`.replace(/\s{2,}/g, ' ').trim()
+    prompt.replaceChildren(sentence)
+  } else if (quizMode === 'context' && question.example) {
     const escapedReading = question.answer.reading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const conjugatedForm = new RegExp(`[一-龯々ぁ-ゖァ-ヺー]+(?=\\(${escapedReading}\\))`)
     const redacted = question.example.example.replace(conjugatedForm, '＿＿＿＿')
@@ -1608,7 +1675,7 @@ function renderQuiz(announceListening = false) {
   }
   const questionCard = document.querySelector('.question-card')!
   questionCard.classList.toggle('listening-prompt', quizMode === 'listening')
-  questionCard.classList.toggle('context-prompt', quizMode === 'context' || quizMode === 'pattern2')
+  questionCard.classList.toggle('context-prompt', quizMode === 'context' || quizMode === 'pattern2' || quizMode === 'order')
   const listenAgain = $('#listen-again') as HTMLButtonElement
   listenAgain.hidden = quizMode !== 'listening'
   if (announceListening && quizMode === 'listening') speakQuizQuestion()
@@ -1625,7 +1692,8 @@ function renderQuiz(announceListening = false) {
   }))
   $('#feedback').textContent = !checked ? '보기는 자유롭게 바꿀 수 있어요. 정답 확인을 눌러 채점하세요.' : picked === question.answer.id ? '🔵 정답이에요!' : `❌ 오답이에요. 정답은 ${quizOptionLabel(question.answer, quizMode)} 입니다.`
   // 정답을 확인하면 정답/오답과 관계없이 해당 단어의 플래시 카드를 아래에 보여 준다.
-  renderQuizWordCard(checked ? question.answer : null)
+  if (quizMode === 'order') renderOrderCard(checked ? question : null)
+  else renderQuizWordCard(checked ? question.answer : null)
   $('#quiz-progress').replaceChildren(...answers.map((answer, index) => {
     const isChecked = quizChecked[index]
     const mark = document.createElement('span'); mark.className = `quiz-answer-mark${!isChecked ? '' : answer === questions[index].answer.id ? ' is-correct' : ' is-wrong'}`
@@ -1636,6 +1704,24 @@ function renderQuiz(announceListening = false) {
   const next = $('#quiz-next') as HTMLButtonElement
   next.disabled = picked === null
   next.textContent = !checked ? '정답 확인' : quizIndex === questions.length - 1 ? '결과 보기' : '다음 문제'
+}
+
+/** 어순 배열: 정답을 확인하면 완성된 문장과 해석을 보여 준다. */
+function renderOrderCard(question: Question | null) {
+  const card = $('#quiz-word-card')
+  card.replaceChildren()
+  card.toggleAttribute('hidden', !question?.order)
+  if (!question?.order) return
+  const { puzzle, meaning, sentence } = question.order
+  const jp = document.createElement('p'); jp.className = 'qwc-order-sentence'
+  jp.append(puzzle.prefix, ...puzzle.chunks.flatMap((chunk, index) => {
+    const part = document.createElement(index === puzzle.star ? 'mark' : 'span'); part.textContent = chunk
+    return index === puzzle.star ? [part] : [part]
+  }), puzzle.suffix)
+  const speak = document.createElement('button'); speak.className = 'example-action qwc-read'; speak.type = 'button'; speak.textContent = '🔊 읽기'
+  speak.addEventListener('click', () => speakJapaneseText(sentence))
+  card.append(jp, speak)
+  if (meaning) card.append(Object.assign(document.createElement('p'), { className: 'qwc-ko', textContent: meaning }))
 }
 
 /** 퀴즈에서 정답을 확인한 뒤 아래에 보여 주는 플래시 카드 스타일의 단어 카드. */
@@ -1672,7 +1758,7 @@ function renderQuizWordCard(word: Word | null) {
 }
 
 function quizOptionLabel(word: Word, mode: QuizMode) {
-  if (mode === 'kanjiWriting' || mode === 'context' || mode === 'pattern2') return word.word
+  if (mode === 'kanjiWriting' || mode === 'context' || mode === 'pattern2' || mode === 'order') return word.word
   if (mode === 'word') return `${word.word} (${word.reading})`
   if (mode === 'kanjiReading') return word.reading
   return word.meaning
@@ -1992,6 +2078,7 @@ $('#quiz-kanji-writing').addEventListener('click', () => startQuiz('kanjiWriting
 $('#quiz-context').addEventListener('click', () => startQuiz('context'))
 $('#quiz-pattern1').addEventListener('click', () => startQuiz('pattern1'))
 $('#quiz-pattern2').addEventListener('click', () => startQuiz('pattern2'))
+$('#quiz-order').addEventListener('click', () => { void startOrderQuiz() })
 $('#review-due').addEventListener('click', () => startStudy('review'))
 $('#review-weak').addEventListener('click', () => startStudy('weak'))
 $('#review-star').addEventListener('click', () => startStudy('star'))

@@ -594,3 +594,7 @@ a.menu-option:hover{border-color:#9fbea3}
 .script-sentence button{font-size:var(--listening-font-size,15px)}
 .script-read-text{font-size:var(--reading-font-size,17px)}
 .script-read-translation{font-size:calc(var(--reading-font-size,17px) * .765)}
+.order-sentence{letter-spacing:.04em;line-height:1.9}
+.qwc-order-sentence{margin:0 0 8px;font-size:calc(var(--example-font-size,13px) + 4px);line-height:1.9;text-align:center;font-family:'Noto Sans JP','Noto Sans KR',sans-serif}
+.qwc-order-sentence mark{padding:0 3px;border-radius:4px;background:#fff0c9;color:#76551c;font-weight:700}
+:root[data-theme="dark"] .qwc-order-sentence mark{background:#5a4a22;color:#f3dfae}
