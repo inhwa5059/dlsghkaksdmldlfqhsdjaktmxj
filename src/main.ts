@@ -1911,16 +1911,20 @@ function goBack() {
   if (back) { back.click(); return }
   if (home.hidden) goHome()
 }
-try { history.replaceState({ iinwha: 0 }, ''); history.pushState({ iinwha: 1 }, '') } catch { /* ignore */ }
-window.addEventListener('popstate', () => {
-  goBack()
-  try { history.pushState({ iinwha: 1 }, '') } catch { /* ignore */ }
-})
+// 홈 화면에 추가한 앱(standalone)에서는 기록 항목을 쓰지 않는다: 기본 스와이프가 빈 화면 전환을 만들기 때문.
+const isStandalone = (navigator as Navigator & { standalone?: boolean }).standalone === true || window.matchMedia('(display-mode: standalone)').matches
+if (!isStandalone) {
+  try { history.replaceState({ iinwha: 0 }, ''); history.pushState({ iinwha: 1 }, '') } catch { /* ignore */ }
+  window.addEventListener('popstate', () => {
+    goBack()
+    window.setTimeout(() => { try { history.pushState({ iinwha: 1 }, '') } catch { /* ignore */ } }, 500)
+  })
+}
 {
   let sx = 0, sy = 0, tracking = false
   window.addEventListener('touchstart', (e) => {
     const t = e.touches[0]
-    tracking = e.touches.length === 1 && t.clientX < 28
+    tracking = e.touches.length === 1 && t.clientX < 40
     sx = t.clientX; sy = t.clientY
   }, { passive: true })
   window.addEventListener('touchend', (e) => {
