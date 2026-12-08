@@ -94,7 +94,7 @@ root.innerHTML = `
     </div>
   </section>
   <main class="shell">
-    <header class="topbar"><a class="brand" href="./"><span class="brand-mark">日</span> 이인화의 日本語</a><div class="topbar-actions"><button id="level-trigger" class="level-trigger" type="button" aria-label="레벨과 경험치 확인" aria-haspopup="dialog"><span id="level-trigger-title">Lv. 1 이세계의 길 잃은 자</span><span class="mini-xp-track"><i id="level-trigger-fill"></i></span><small id="level-trigger-xp">0 / 50 XP</small></button><img class="header-avatar" src="${import.meta.env.BASE_URL}img/level/1.png" alt="" /></div></header>
+    <header class="topbar"><a class="brand" href="./"><img class="brand-img" src="${import.meta.env.BASE_URL}img/${encodeURIComponent(openingName)}.jpg" alt="" /> 이인화의 日本語</a><div class="topbar-actions"><button id="level-trigger" class="level-trigger" type="button" aria-label="레벨과 경험치 확인" aria-haspopup="dialog"><span id="level-trigger-title">Lv. 1 이세계의 길 잃은 자</span><span class="mini-xp-track"><i id="level-trigger-fill"></i></span><small id="level-trigger-xp">0 / 50 XP</small></button><img class="header-avatar" src="${import.meta.env.BASE_URL}img/level/1.png" alt="" /></div></header>
     <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/level/1.png" alt="" /><h2 id="level-dialog-title">레벨 1 · 이세계의 길 잃은 자</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 ${WORD_GOAL}개 학습하기 <b>+${GOAL_XP} XP</b></p><p>퀴즈 ${QUIZ_GOAL}문제 풀기 <b>+${GOAL_XP} XP</b></p><p>문형 ${PATTERN_GOAL}개 학습하기 <b>+${PATTERN_XP} XP</b></p><p>라디오 10분 청취 <b>+${RADIO_XP} XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p><p>S 등급 보너스 <b>퀴즈 XP +100%</b></p><p>A 등급 보너스 <b>퀴즈 XP +50%</b></p><p>문맥구성 고난이도 <b>XP ±2배</b></p></section></dialog>
     <section id="home" class="home-view">
       <div id="jlpt-dday" class="dday-top" aria-label="JLPT 시험까지 남은 날"></div>
@@ -1901,6 +1901,34 @@ function showScopePage() {
 function showSettingsPage() {
   home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; achievementsView.hidden = true; scripts.stop(); settingsView.hidden = false
   setActiveNav('nav-settings')
+}
+
+// ---- 뒤로 가기: 아이폰 가장자리 스와이프 / 브라우저 뒤로 ----
+function goBack() {
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[open]')
+  if (dialog) { dialog.close(); return }
+  const back = [...document.querySelectorAll<HTMLElement>('.back-button')].find((el) => el.offsetParent !== null)
+  if (back) { back.click(); return }
+  if (home.hidden) goHome()
+}
+try { history.replaceState({ iinwha: 0 }, ''); history.pushState({ iinwha: 1 }, '') } catch { /* ignore */ }
+window.addEventListener('popstate', () => {
+  goBack()
+  try { history.pushState({ iinwha: 1 }, '') } catch { /* ignore */ }
+})
+{
+  let sx = 0, sy = 0, tracking = false
+  window.addEventListener('touchstart', (e) => {
+    const t = e.touches[0]
+    tracking = e.touches.length === 1 && t.clientX < 28
+    sx = t.clientX; sy = t.clientY
+  }, { passive: true })
+  window.addEventListener('touchend', (e) => {
+    if (!tracking) return
+    tracking = false
+    const t = e.changedTouches[0]
+    if (t.clientX - sx > 70 && Math.abs(t.clientY - sy) < 60) goBack()
+  }, { passive: true })
 }
 
 $('#nav-home').addEventListener('click', goHome)

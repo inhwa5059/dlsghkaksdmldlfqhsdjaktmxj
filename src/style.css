@@ -574,3 +574,7 @@ a.menu-option:hover{border-color:#9fbea3}
 .brand{white-space:nowrap}
 @media(max-width:520px){:root .brand{font-size:17px}:root .level-trigger{width:136px}}
 @media(max-width:350px){:root .brand{font-size:15px}:root .level-trigger{width:120px}}
+.brand-img{width:34px;height:34px;flex:0 0 auto;object-fit:cover;border-radius:50%;box-shadow:0 2px 8px #283b2926}
+.home-view{padding-top:16px}.page-view{padding-top:16px}.study-view,.quiz-view,.story-view{padding-top:14px}
+@media(max-width:520px){.home-view,.page-view{padding-top:12px}.study-view,.quiz-view,.story-view{padding-top:10px}.brand-img{width:28px;height:28px}}
+@media(max-width:820px){input,textarea,select{font-size:16px!important}input[type="checkbox"],input[type="radio"],input[type="range"]{font-size:inherit!important}}
