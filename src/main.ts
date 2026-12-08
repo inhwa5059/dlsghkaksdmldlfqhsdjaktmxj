@@ -241,7 +241,7 @@ ${scriptViewHtml}
       <button id="back-home" class="back-button" type="button">← 메인 메뉴</button>
       <div class="intro study-intro"><h1 id="study-heading">단어를 하나씩 익혀봐요</h1></div>
       <div class="progress-row"><span id="counter" class="counter"></span><span id="group-label" class="group-label"></span></div>
-      <div id="card-shell" class="card-shell"><button id="flashcard" class="flashcard" type="button" aria-expanded="false"><span class="flashcard-inner"><span class="face front"><span class="card-top"></span><span class="word-block"><span id="word" class="word"></span><span id="reading" class="reading" hidden></span></span></span><span class="face back" aria-hidden="true"><span class="back-line"><span id="back-word" class="back-word"></span><span id="back-reading" class="back-reading"></span></span><span id="meaning" class="meaning"></span><span class="card-meta back-meta"><span id="word-origin"></span><span class="back-meta-right"><span id="importance" class="importance" hidden></span><span id="part-of-speech"></span></span></span></span></span></button><div id="card-stars" class="card-stars"></div><section id="examples-panel" class="examples-panel" hidden><div class="examples-heading"><span>예문</span><span id="examples-count"></span></div><ol id="examples-list" class="examples-list"></ol></section></div>
+      <div id="card-shell" class="card-shell"><div class="card-stage"><button id="flashcard" class="flashcard" type="button" aria-expanded="false"><span class="flashcard-inner"><span class="face front"><span class="card-top"><span id="importance" class="importance" hidden></span></span><span class="word-block"><span id="word" class="word"></span><span id="reading" class="reading" hidden></span></span><span class="card-meta"><span id="part-of-speech"></span><span id="word-origin"></span></span></span><span class="face back" aria-hidden="true"><span class="back-line"><span id="back-word" class="back-word"></span><span id="back-reading" class="back-reading"></span></span><span id="meaning" class="meaning"></span><span class="back-meta"><span id="back-origin" class="back-origin"></span><span class="back-stars-slot"></span><span id="back-pos" class="back-pos"></span></span></span></span></button><div id="card-stars" class="card-stars"></div></div><section id="examples-panel" class="examples-panel" hidden><div class="examples-heading"><span>예문</span><span id="examples-count"></span></div><ol id="examples-list" class="examples-list"></ol></section></div>
       <div class="study-tools"><button id="speak" class="tool-button" type="button">◖))) 발음 듣기</button><button id="toggle-examples" class="tool-button" type="button" aria-expanded="false">☰ 예문과 해석</button></div>
       <div class="mark-controls" aria-label="학습 결과 표시"><button class="mark-button hard" data-mark="hard" type="button"><b>⚡</b>어려움<small>10분 후</small></button><button class="mark-button good" data-mark="good" type="button"><b>✓</b>좋음<small>1일 후</small></button><button class="mark-button easy" data-mark="easy" type="button"><b>✦</b>쉬움<small>7일 후</small></button></div>
       <section id="empty-state" class="empty-state" hidden><span>✦</span><h2 id="empty-title">이번 세션을 마쳤어요</h2><p id="empty-message">다음에 다시 만나요.</p><button id="empty-home" class="primary-button" type="button">메인 메뉴</button></section>
@@ -1328,13 +1328,15 @@ function renderCard() {
   fitWordToCard()
   $('#reading').textContent = word.reading
   $('#reading').toggleAttribute('hidden', !revealed)
+  $('#back-origin').textContent = `${word.source} · ${word.category || '분류 미지정'}`
+  $('#back-pos').textContent = word.partOfSpeech
   $('#back-word').textContent = word.word
   $('#back-reading').textContent = word.reading
   $('#meaning').textContent = word.meaning
   $('#part-of-speech').textContent = word.partOfSpeech
   $('#word-origin').textContent = `${word.source} · ${word.category || '분류 미지정'}`
   renderStarRating($('#card-stars'), word)
-  $('#card-stars').toggleAttribute('hidden', !meaningSeen)
+  $('#card-stars').toggleAttribute('hidden', !meaningSeen || !revealed) // 뜻 면(뒷면)에서만 별점을 보여 준다
   const importanceLabel = word.importance ? `중요도 ${word.importance}` : ''
   const importance = $('#importance')
   importance.textContent = importanceLabel

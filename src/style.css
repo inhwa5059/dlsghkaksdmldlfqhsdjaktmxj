@@ -606,3 +606,13 @@ a.menu-option:hover{border-color:#9fbea3}
 .back-meta-right{display:flex;align-items:center;gap:8px}
 .back-meta .importance{margin-left:0;padding:3px 8px}
 .card-top{justify-content:flex-start}
+.card-stage{position:relative}
+.card-stars{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);padding:0;gap:0;z-index:2}
+.card-stars .star-button{width:24px;height:24px;font-size:16px;border-radius:8px}
+.back{padding-bottom:36px}
+.back-meta{position:absolute;left:20px;right:20px;bottom:14px;display:grid;grid-template-columns:1fr 78px 1fr;align-items:center;color:#90978e;font-size:11px}
+.back-meta .back-origin{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left}
+.back-meta .back-pos{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:right}
+.flashcard,.flashcard-inner,.face{min-height:215px}
+@media(max-width:520px){.flashcard,.flashcard-inner,.face{min-height:200px}.face{padding:14px 18px}.back{padding-bottom:36px}}
+.card-top{justify-content:flex-end;min-height:22px}
