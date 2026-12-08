@@ -300,6 +300,7 @@ let deck: Word[] = []
 let studyMode: StudyMode = 'today'
 let cardIndex = 0
 let revealed = false
+let meaningSeen = false // 이 카드의 뜻을 한 번이라도 봤는지: 봐야 별점·난이도 표시를 할 수 있다
 let examplesVisible = false
 let marks: Record<number, RecordMark> = {}
 let stars: Record<number, number> = {} // 필수 암기 별점(1~3). 단어·문형 id별
@@ -1312,7 +1313,7 @@ function renderCard() {
   const hasCards = Boolean(word)
   $('#card-shell').toggleAttribute('hidden', !hasCards)
   document.querySelector('.study-tools')!.toggleAttribute('hidden', !hasCards)
-  document.querySelector('.mark-controls')!.toggleAttribute('hidden', !hasCards)
+  document.querySelector('.mark-controls')!.toggleAttribute('hidden', !hasCards || !meaningSeen)
   emptyState.toggleAttribute('hidden', hasCards)
   if (!word) {
     $('#empty-title').textContent = deck.length ? '이번 세션을 마쳤어요' : studyMode === 'star' ? '필수 암기할 항목이 없어요' : studyMode === 'pattern' ? '새로 학습할 문형이 없어요' : studyMode === 'today' ? '새로 학습할 단어가 없어요' : '복습할 단어가 없어요'
@@ -1334,6 +1335,7 @@ function renderCard() {
   $('#word-origin').textContent = `${word.source} · ${word.category || '분류 미지정'}`
   $('#back-pos').textContent = word.partOfSpeech
   renderStarRating($('#card-stars'), word)
+  $('#card-stars').toggleAttribute('hidden', !meaningSeen)
   const importanceLabel = word.importance ? `중요도 ${word.importance}` : ''
   const importance = $('#importance')
   importance.textContent = importanceLabel
@@ -1346,7 +1348,7 @@ function renderCard() {
   examplesPanel.toggleAttribute('hidden', !examplesVisible)
   const examplesToggle = $('#toggle-examples') as HTMLButtonElement
   examplesToggle.setAttribute('aria-expanded', String(examplesVisible))
-  examplesToggle.textContent = examplesVisible ? '☰ 예문 숨기기' : '☰ 예문과 해석'
+  examplesToggle.textContent = examplesVisible ? '☰ 예문 숨기기' : meaningSeen ? '☰ 예문과 해석' : '☰ 예문 보기'
   const examples = examplesById.get(word.id) ?? []
   $('#examples-count').textContent = `${examples.length}개`
   examplesList.replaceChildren(...examples.map((item) => {
@@ -1356,8 +1358,9 @@ function renderCard() {
     const actions = document.createElement('div'); actions.className = 'example-actions'
     const speak = document.createElement('button'); speak.type = 'button'; speak.className = 'example-action'; speak.textContent = '🔊 읽기'
     speak.addEventListener('click', () => speakJapaneseText(speakableExample(item.example)))
-    const translation = document.createElement('p'); translation.className = 'example-ko'; translation.textContent = item.meaning; translation.hidden = true
-    const translate = document.createElement('button'); translate.type = 'button'; translate.className = 'example-action'; translate.textContent = '번역 보기'; translate.setAttribute('aria-expanded', 'false')
+    const translation = document.createElement('p'); translation.className = 'example-ko'; translation.textContent = item.meaning; translation.hidden = !meaningSeen
+    const translate = document.createElement('button'); translate.type = 'button'; translate.className = 'example-action'; translate.textContent = meaningSeen ? '번역 숨기기' : '번역 보기'; translate.setAttribute('aria-expanded', String(meaningSeen))
+    translate.hidden = !meaningSeen // 카드를 뒤집어 뜻을 보기 전에는 해석(번역)을 볼 수 없다
     translate.addEventListener('click', () => {
       translation.hidden = !translation.hidden
       translate.textContent = translation.hidden ? '번역 보기' : '번역 숨기기'
@@ -1455,7 +1458,7 @@ function startStudy(mode: StudyMode = 'today') {
     }
   }
   cardIndex = 0
-  revealed = false; examplesVisible = settings.autoShowExamples
+  revealed = false; meaningSeen = false; examplesVisible = settings.autoShowExamples
   home.hidden = true; quiz.hidden = true; study.hidden = false
   $('#study-heading').textContent = mode === 'today' ? '단어 학습' : mode === 'pattern' ? '문형 학습' : mode === 'review' ? '스마트 복습' : mode === 'star' ? '필수 암기' : '취약 단어 복습'
   renderCard()
@@ -2118,7 +2121,7 @@ function leaveStudy() {
 }
 $('#back-home').addEventListener('click', leaveStudy)
 $('#empty-home').addEventListener('click', leaveStudy)
-flashcard.addEventListener('click', () => { if (deck[cardIndex]) { revealed = !revealed; renderCard() } })
+flashcard.addEventListener('click', () => { if (deck[cardIndex]) { revealed = !revealed; if (revealed) meaningSeen = true; renderCard() } })
 $('#toggle-examples').addEventListener('click', () => { examplesVisible = !examplesVisible; renderCard() })
 $('#speak').addEventListener('click', () => {
   const word = deck[cardIndex]
@@ -2129,7 +2132,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-mark]').forEach((button) => 
   marks[word.id] = { mark: button.dataset.mark as Mark, at: Date.now() }; saveMarks()
   if (studyMode === 'today' || studyMode === 'pattern') recordLearnedWord(word.id)
   updateMenuCounts()
-  cardIndex += 1; injectDueWords(); revealed = false; examplesVisible = settings.autoShowExamples; renderCard()
+  cardIndex += 1; injectDueWords(); revealed = false; meaningSeen = false; examplesVisible = settings.autoShowExamples; renderCard()
   const nextWord = deck[cardIndex]
   if (nextWord && settings.autoPlayWord) speakJapaneseText(wordSpeech(nextWord))
 }))
