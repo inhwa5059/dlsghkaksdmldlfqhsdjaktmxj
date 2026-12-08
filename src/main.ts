@@ -99,6 +99,7 @@ root.innerHTML = `
           <button id="tile-review" class="home-tile tile-review" type="button"><span class="tile-icon">↻</span><span class="tile-title">복습 세션</span><small id="review-tile-copy">복습할 단어 불러오는 중</small></button>
           <button id="tile-jpop" class="home-tile tile-jpop" type="button"><span class="tile-icon">♫</span><span class="tile-title">JPOP</span><small>가사 읽기</small></button>
           <button id="tile-listening" class="home-tile tile-listening" type="button"><span class="tile-icon">🎧</span><span class="tile-title">청해 연습</span><small id="listening-tile-copy">라디오 · 스크립트</small></button>
+          <button id="tile-reading" class="home-tile tile-reading" type="button"><span class="tile-icon">📰</span><span class="tile-title">독해 연습</span><small>NHK 뉴스 · 스크립트</small></button>
         </div>
       </div>
       <section id="learning-dashboard" class="learning-dashboard"><div class="dashboard-heading"><h2>이번 주 학습 기록</h2><button id="learned-summary-toggle" type="button" aria-expanded="false">학습한 단어 <strong id="learned-total">0개</strong>⌄</button></div><div id="weekly-chart" class="weekly-chart" aria-label="이번 주 요일별 학습 단어 수"></div><section id="daily-history" class="history-panel" hidden><div id="daily-history-list" class="history-list"></div></section><div class="dashboard-heading month-heading"><h2>이번 달 학습 기록</h2><span id="month-total" class="month-total"></span></div><div class="calendar-month-nav"><button id="calendar-prev" type="button" aria-label="이전 달">‹</button><h3 id="calendar-title"></h3><button id="calendar-next" type="button" aria-label="다음 달">›</button></div><div class="calendar-weekdays" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div id="daily-calendar-grid" class="daily-calendar-grid" aria-label="날짜별 학습한 단어 수"></div><div class="dashboard-heading recent-heading"><h2>최근 퀴즈</h2><button id="quiz-summary-toggle" type="button" aria-expanded="false">전체 기록⌄</button></div><div id="dashboard-recent-quizzes" class="dashboard-recent-quizzes"></div><section id="quiz-history" class="history-panel" hidden><div id="recent-quiz-history" class="history-list"></div></section></section>
@@ -130,6 +131,14 @@ root.innerHTML = `
           <div class="menu-options">
             <button id="listening-radio" class="menu-option" type="button"><span>📻</span><strong>실시간 라디오</strong><small id="radio-tile-copy">NHK WORLD RADIO JAPAN 라이브</small></button>
             <button id="listening-script" class="menu-option" type="button"><span>📝</span><strong>스크립트 학습</strong><small id="script-tile-copy">붙여 넣은 스크립트를 TTS로 연습</small></button>
+          </div>
+        </section>
+        <section id="reading-modes" class="menu-panel" hidden>
+          <h2>독해 연습</h2><p class="subtitle">뉴스를 읽고, 스크립트를 붙여 넣어 문장 단위로 익혀요.</p>
+          <div class="menu-options">
+            <a id="reading-nhk-easy" class="menu-option" href="https://www3.nhk.or.jp/news/easy/" target="_blank" rel="noopener noreferrer"><span>🗞️</span><strong>NHK NEWS WEB EASY</strong><small>쉬운 일본어 뉴스 사이트 열기 ↗</small></a>
+            <a id="reading-nhk-news" class="menu-option" href="https://www3.nhk.or.jp/news/" target="_blank" rel="noopener noreferrer"><span>📺</span><strong>NHK NEWS</strong><small>NHK 뉴스 사이트 열기 ↗</small></a>
+            <button id="reading-script" class="menu-option" type="button"><span>📖</span><strong>스크립트 독해</strong><small id="reading-script-copy">붙여 넣은 뉴스 스크립트를 문장별로 읽기</small></button>
           </div>
         </section>
       </div>
@@ -244,8 +253,9 @@ const storyView = $('#story-view')
 const jpopView = $('#jpop-view')
 const radioView = $('#radio-view')
 const scriptView = $('#script-view')
-const scripts = initScriptView({ onBack: () => showListeningMenu(), onCountChange: (count) => { $('#script-tile-copy').textContent = count ? `저장된 스크립트 ${count}개` : '붙여 넣은 스크립트를 TTS로 연습' } })
+const scripts = initScriptView({ onBack: (mode) => (mode === 'reading' ? showReadingMenu() : showListeningMenu()), awardXp: (amount) => awardXp(amount), onCountChange: (count) => { $('#script-tile-copy').textContent = count ? `저장된 스크립트 ${count}개` : '붙여 넣은 스크립트를 TTS로 연습'; $('#reading-script-copy').textContent = count ? `저장된 스크립트 ${count}개` : '붙여 넣은 뉴스 스크립트를 문장별로 읽기' } })
 const listeningModes = $('#listening-modes')
+const readingModes = $('#reading-modes')
 const jpopLyricsPanel = $('#jpop-lyrics-panel')
 const storyCreatePanel = $('#story-create-panel')
 const storyListPanel = $('#story-list-panel')
@@ -1107,7 +1117,7 @@ function renderMonthlyCalendar() {
   dailyCalendarGrid.replaceChildren(...blanks, ...cells)
 }
 
-function showHomeSubview(view: 'quiz' | 'review' | 'listening') {
+function showHomeSubview(view: 'quiz' | 'review' | 'listening' | 'reading') {
   homeMenu.hidden = true
   homeGoal.hidden = true
   learningDashboard.hidden = true
@@ -1115,6 +1125,7 @@ function showHomeSubview(view: 'quiz' | 'review' | 'listening') {
   quizModes.hidden = view !== 'quiz'
   reviewModes.hidden = view !== 'review'
   listeningModes.hidden = view !== 'listening'
+  readingModes.hidden = view !== 'reading'
 }
 
 function renderCard() {
@@ -1706,16 +1717,17 @@ function showRadioPage() {
   setActiveNav('nav-home'); renderRadioStats()
 }
 
-function showScriptPage() {
+function showScriptPage(mode: 'listening' | 'reading') {
   home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = false
-  setActiveNav('nav-home'); void scripts.show()
+  setActiveNav('nav-home'); void scripts.show(mode)
 }
 
 function showListeningMenu() { goHome(); showHomeSubview('listening') }
+function showReadingMenu() { goHome(); showHomeSubview('reading') }
 
 function goHome() {
   home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; scripts.stop()
-  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true; listeningModes.hidden = true
+  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true; listeningModes.hidden = true; readingModes.hidden = true
   homeGoal.hidden = false; learningDashboard.hidden = false
   setActiveNav('nav-home')
   const now = new Date(); calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1)
@@ -1747,8 +1759,10 @@ $('#nav-settings').addEventListener('click', showSettingsPage)
 $('#tile-jpop').addEventListener('click', showJpopPage)
 $('#update-banner-reload').addEventListener('click', reloadForUpdate)
 $('#tile-listening').addEventListener('click', () => showHomeSubview('listening'))
+$('#tile-reading').addEventListener('click', () => showHomeSubview('reading'))
 $('#listening-radio').addEventListener('click', showRadioPage)
-$('#listening-script').addEventListener('click', showScriptPage)
+$('#listening-script').addEventListener('click', () => showScriptPage('listening'))
+$('#reading-script').addEventListener('click', () => showScriptPage('reading'))
 $('#radio-back').addEventListener('click', showListeningMenu)
 $('#radio-toggle').addEventListener('click', () => { if (radioState === 'playing' || radioState === 'buffering' || radioState === 'loading') pauseRadio(); else void startRadio() })
 window.addEventListener('pagehide', saveRadioStats)
