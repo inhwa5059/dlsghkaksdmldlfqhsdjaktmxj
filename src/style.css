@@ -578,3 +578,6 @@ a.menu-option:hover{border-color:#9fbea3}
 .home-view{padding-top:16px}.page-view{padding-top:16px}.study-view,.quiz-view,.story-view{padding-top:14px}
 @media(max-width:520px){.home-view,.page-view{padding-top:12px}.study-view,.quiz-view,.story-view{padding-top:10px}.brand-img{width:28px;height:28px}}
 @media(max-width:820px){input,textarea,select{font-size:16px!important}input[type="checkbox"],input[type="radio"],input[type="range"]{font-size:inherit!important}}
+.back-button{min-height:46px;padding:10px 18px 10px 12px!important;margin-bottom:14px!important;font-size:17px!important;font-weight:700;border-radius:14px;background:#eef3ea;color:#3f6a49}
+:root[data-theme="dark"] .back-button{background:#222d26;color:#b8d4bd}
+@media(max-width:520px){.back-button{min-height:48px;font-size:16px!important}}

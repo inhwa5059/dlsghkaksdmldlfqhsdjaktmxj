@@ -230,7 +230,7 @@ ${scriptViewHtml}
       <div class="mark-controls" aria-label="학습 결과 표시"><button class="mark-button hard" data-mark="hard" type="button"><b>⚡</b>어려움<small>10분 후</small></button><button class="mark-button good" data-mark="good" type="button"><b>✓</b>좋음<small>1일 후</small></button><button class="mark-button easy" data-mark="easy" type="button"><b>✦</b>쉬움<small>7일 후</small></button></div>
       <section id="empty-state" class="empty-state" hidden><span>✦</span><h2 id="empty-title">이번 세션을 마쳤어요</h2><p id="empty-message">다음에 다시 만나요.</p><button id="empty-home" class="primary-button" type="button">메인 메뉴</button></section>
     </section>
-    <section id="quiz" class="quiz-view" hidden><button id="quiz-home" class="back-button" type="button">← 메인 메뉴</button><div id="quiz-play"><div class="quiz-title-row"><h1 id="quiz-title"></h1><span id="quiz-difficulty" class="quiz-difficulty" hidden>고난이도</span></div><div class="quiz-progress"><span id="quiz-counter"></span><span id="quiz-total"></span></div><div id="quiz-progress" class="quiz-answer-markers" aria-label="문제별 정답 여부"></div><p id="quiz-instruction" class="subtitle"></p><div class="question-card"><p id="question" class="quiz-question"></p><button id="listen-again" class="listen-button" type="button" hidden>🔊 다시 듣기</button></div><div id="options" class="quiz-options"></div><p id="feedback" class="quiz-feedback" aria-live="polite">보기를 선택하고 정답 확인을 눌러요.</p><button id="quiz-next" class="primary-button" type="button" disabled>정답 확인</button><div id="quiz-word-card" class="quiz-word-card" aria-label="방금 푼 단어 카드" hidden></div></div><div id="quiz-result" hidden><h1>퀴즈 결과</h1><p id="quiz-score" class="quiz-score"></p><p id="quiz-grade" class="quiz-grade"></p><p id="quiz-xp" class="quiz-xp"></p><p id="quiz-xp-detail" class="quiz-xp-detail"></p><p id="quiz-message" class="subtitle"></p><div id="quiz-review" class="quiz-review"></div><button id="quiz-retry" class="primary-button" type="button">같은 퀴즈 다시 풀기</button><button id="quiz-result-home" class="secondary-button" type="button">메인 메뉴</button></div></section>
+    <section id="quiz" class="quiz-view" hidden><button id="quiz-home" class="back-button" type="button">← 퀴즈 선택</button><div id="quiz-play"><div class="quiz-title-row"><h1 id="quiz-title"></h1><span id="quiz-difficulty" class="quiz-difficulty" hidden>고난이도</span></div><div class="quiz-progress"><span id="quiz-counter"></span><span id="quiz-total"></span></div><div id="quiz-progress" class="quiz-answer-markers" aria-label="문제별 정답 여부"></div><p id="quiz-instruction" class="subtitle"></p><div class="question-card"><p id="question" class="quiz-question"></p><button id="listen-again" class="listen-button" type="button" hidden>🔊 다시 듣기</button></div><div id="options" class="quiz-options"></div><p id="feedback" class="quiz-feedback" aria-live="polite">보기를 선택하고 정답 확인을 눌러요.</p><button id="quiz-next" class="primary-button" type="button" disabled>정답 확인</button><div id="quiz-word-card" class="quiz-word-card" aria-label="방금 푼 단어 카드" hidden></div></div><div id="quiz-result" hidden><h1>퀴즈 결과</h1><p id="quiz-score" class="quiz-score"></p><p id="quiz-grade" class="quiz-grade"></p><p id="quiz-xp" class="quiz-xp"></p><p id="quiz-xp-detail" class="quiz-xp-detail"></p><p id="quiz-message" class="subtitle"></p><div id="quiz-review" class="quiz-review"></div><button id="quiz-retry" class="primary-button" type="button">같은 퀴즈 다시 풀기</button><button id="quiz-result-home" class="secondary-button" type="button">메인 메뉴</button></div></section>
     <p id="app-version" class="app-version"></p>
     <div id="update-banner" class="update-banner" role="status" hidden><span id="update-banner-text"></span><button id="update-banner-reload" type="button">새로고침</button></div>
     <nav class="bottom-nav" aria-label="주요 메뉴"><button id="nav-home" class="nav-item is-active" type="button" aria-current="page"><span aria-hidden="true">⌂</span>홈</button><button id="nav-scope" class="nav-item" type="button"><span aria-hidden="true">☷</span>학습 범위</button><button id="nav-achievements" class="nav-item" type="button"><span aria-hidden="true">🏆</span>업적</button><button id="nav-settings" class="nav-item" type="button"><span aria-hidden="true">⚙</span>설정</button></nav>
@@ -1406,6 +1406,7 @@ function injectDueWords() {
 
 function startStudy(mode: StudyMode = 'today') {
   studyMode = mode
+  $('#back-home').textContent = mode === 'review' || mode === 'weak' || mode === 'star' ? '← 복습 세션' : '← 메인 메뉴'
   if (mode === 'star') {
     deck = shuffled(starredItems())
   } else {
@@ -1903,38 +1904,6 @@ function showSettingsPage() {
   setActiveNav('nav-settings')
 }
 
-// ---- 뒤로 가기: 아이폰 가장자리 스와이프 / 브라우저 뒤로 ----
-function goBack() {
-  const dialog = document.querySelector<HTMLDialogElement>('dialog[open]')
-  if (dialog) { dialog.close(); return }
-  const back = [...document.querySelectorAll<HTMLElement>('.back-button')].find((el) => el.offsetParent !== null)
-  if (back) { back.click(); return }
-  if (home.hidden) goHome()
-}
-// 홈 화면에 추가한 앱(standalone)에서는 기록 항목을 쓰지 않는다: 기본 스와이프가 빈 화면 전환을 만들기 때문.
-const isStandalone = (navigator as Navigator & { standalone?: boolean }).standalone === true || window.matchMedia('(display-mode: standalone)').matches
-if (!isStandalone) {
-  try { history.replaceState({ iinwha: 0 }, ''); history.pushState({ iinwha: 1 }, '') } catch { /* ignore */ }
-  window.addEventListener('popstate', () => {
-    goBack()
-    window.setTimeout(() => { try { history.pushState({ iinwha: 1 }, '') } catch { /* ignore */ } }, 500)
-  })
-}
-{
-  let sx = 0, sy = 0, tracking = false
-  window.addEventListener('touchstart', (e) => {
-    const t = e.touches[0]
-    tracking = e.touches.length === 1 && t.clientX < 40
-    sx = t.clientX; sy = t.clientY
-  }, { passive: true })
-  window.addEventListener('touchend', (e) => {
-    if (!tracking) return
-    tracking = false
-    const t = e.changedTouches[0]
-    if (t.clientX - sx > 70 && Math.abs(t.clientY - sy) < 60) goBack()
-  }, { passive: true })
-}
-
 $('#nav-home').addEventListener('click', goHome)
 $('#nav-scope').addEventListener('click', showScopePage)
 $('#nav-settings').addEventListener('click', showSettingsPage)
@@ -2021,8 +1990,12 @@ for (const select of document.querySelectorAll<HTMLSelectElement>('[data-quiz-co
     saveSettings(); updateQuizModeCounts()
   })
 }
-$('#back-home').addEventListener('click', goHome)
-$('#empty-home').addEventListener('click', goHome)
+function leaveStudy() {
+  goHome()
+  if (studyMode === 'review' || studyMode === 'weak' || studyMode === 'star') showHomeSubview('review')
+}
+$('#back-home').addEventListener('click', leaveStudy)
+$('#empty-home').addEventListener('click', leaveStudy)
 flashcard.addEventListener('click', () => { if (deck[cardIndex]) { revealed = !revealed; renderCard() } })
 $('#toggle-examples').addEventListener('click', () => { examplesVisible = !examplesVisible; renderCard() })
 $('#speak').addEventListener('click', () => {
@@ -2039,8 +2012,9 @@ document.querySelectorAll<HTMLButtonElement>('[data-mark]').forEach((button) => 
   if (nextWord && settings.autoPlayWord) speakJapaneseText(wordSpeech(nextWord))
 }))
 $('#listen-again').addEventListener('click', speakQuizQuestion)
-$('#quiz-home').addEventListener('click', goHome)
-$('#quiz-result-home').addEventListener('click', goHome)
+function leaveQuiz() { goHome(); showHomeSubview('quiz') }
+$('#quiz-home').addEventListener('click', leaveQuiz)
+$('#quiz-result-home').addEventListener('click', leaveQuiz)
 $('#quiz-retry').addEventListener('click', () => startQuiz(quizMode))
 $('#quiz-next').addEventListener('click', () => {
   if (answers[quizIndex] === null) return
