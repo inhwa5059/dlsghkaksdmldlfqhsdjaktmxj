@@ -600,3 +600,9 @@ a.menu-option:hover{border-color:#9fbea3}
 :root[data-theme="dark"] .qwc-order-sentence mark{background:#5a4a22;color:#f3dfae}
 .card-stars[hidden],.mark-controls[hidden]{display:none!important}
 .example-action[hidden]{display:none!important}
+.back{position:relative;padding-bottom:44px}
+.back-line{display:flex;align-items:baseline;justify-content:center;gap:12px;max-width:100%;flex-wrap:wrap}
+.back-meta{position:absolute;left:20px;right:20px;bottom:14px;color:#90978e;font-size:11px}
+.back-meta-right{display:flex;align-items:center;gap:8px}
+.back-meta .importance{margin-left:0;padding:3px 8px}
+.card-top{justify-content:flex-start}
