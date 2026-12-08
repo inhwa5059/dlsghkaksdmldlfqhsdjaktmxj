@@ -3,6 +3,7 @@
 export type RubySegment = { text: string; ruby: string }
 type Token = { surface_form: string; reading?: string }
 export type Tokenizer = { tokenize(text: string): Token[] }
+export type AsyncTokenizer = { tokenize(text: string): Promise<Token[]> }
 
 const KANJI_CLASS = '\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff々〆ヶ'
 const KANJI_TEST = new RegExp(`[${KANJI_CLASS}]`)
@@ -54,12 +55,16 @@ export function rubySegmentsForToken(surface: string, readingKatakana: string | 
 }
 
 /** 문장 하나의 후리가나 표기를 만든다. 분석 결과가 원문과 어긋나면 표기 없이 원문 그대로 돌려준다. */
-export function buildRubyMarkup(sentence: string, tokenizer: Tokenizer): string {
+export function markupFromTokens(sentence: string, tokens: Token[]): string {
   const segments: RubySegment[] = []
-  for (const token of tokenizer.tokenize(sentence)) segments.push(...rubySegmentsForToken(token.surface_form, token.reading))
+  for (const token of tokens) segments.push(...rubySegmentsForToken(token.surface_form, token.reading))
   const markup = toRubyMarkup(segments)
   return stripRuby(markup) === sentence ? markup : sentence
 }
+
+export function buildRubyMarkup(sentence: string, tokenizer: Tokenizer): string { return markupFromTokens(sentence, tokenizer.tokenize(sentence)) }
+
+export async function buildRubyMarkupAsync(sentence: string, tokenizer: AsyncTokenizer): Promise<string> { return markupFromTokens(sentence, await tokenizer.tokenize(sentence)) }
 
 /** 표기(없으면 원문)를 <ruby> 요소로 그린다. 사용자 글은 textContent로만 넣는다. */
 export function renderRuby(parent: HTMLElement, markupOrText: string) {
@@ -106,4 +111,74 @@ export function loadTokenizer(): Promise<Tokenizer> {
     })
   })().catch((error) => { tokenizerPromise = null; throw error })
   return tokenizerPromise
+}
+
+
+// ---- 작업 스레드(Web Worker)에서 돌리기 ----
+// 사전을 풀고 검색 구조를 만드는 데 몇 초 이상 걸릴 수 있어서, 화면이 멈추지 않도록 별도 스레드에서 실행한다.
+const WORKER_SOURCE = `
+let tokenizer = null
+self.onmessage = (event) => {
+  const data = event.data
+  if (data.type === 'init') {
+    try { importScripts(data.js) } catch (error) { self.postMessage({ type: 'error', kind: 'script', message: String((error && error.message) || error) }); return }
+    try {
+      self.kuromoji.builder({ dicPath: data.dict }).build((error, built) => {
+        if (error) { self.postMessage({ type: 'error', kind: 'dict', message: String((error && error.message) || error) }); return }
+        tokenizer = built
+        self.postMessage({ type: 'ready' })
+      })
+    } catch (error) { self.postMessage({ type: 'error', kind: 'script', message: String((error && error.message) || error) }) }
+  } else if (data.type === 'tokenize') {
+    try {
+      const tokens = tokenizer.tokenize(data.text).map((token) => ({ surface_form: token.surface_form, reading: token.reading }))
+      self.postMessage({ type: 'tokens', id: data.id, tokens })
+    } catch (error) { self.postMessage({ type: 'error', kind: 'tokenize', id: data.id, message: String((error && error.message) || error) }) }
+  }
+}`
+
+class WorkerUnavailable extends Error {}
+
+function createWorkerTokenizer(): Promise<AsyncTokenizer> {
+  return new Promise<AsyncTokenizer>((resolve, reject) => {
+    let worker: Worker
+    try {
+      if (typeof Worker === 'undefined') throw new WorkerUnavailable('Worker 미지원')
+      worker = new Worker(URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'text/javascript' })))
+    } catch (error) { reject(error instanceof WorkerUnavailable ? error : new WorkerUnavailable('작업 스레드를 만들지 못했어요.')); return }
+    const pending = new Map<number, { resolve: (tokens: Token[]) => void; reject: (error: Error) => void }>()
+    let nextId = 1
+    let ready = false
+    worker.onerror = (event) => {
+      event.preventDefault()
+      const error = ready ? new Error('후리가나 분석 중 오류가 났어요.') : new WorkerUnavailable('작업 스레드를 실행하지 못했어요.')
+      if (!ready) reject(error)
+      for (const item of pending.values()) item.reject(error)
+      pending.clear()
+    }
+    worker.onmessage = (event: MessageEvent<{ type: string; id?: number; kind?: string; message?: string; tokens?: Token[] }>) => {
+      const data = event.data
+      if (data.type === 'ready') {
+        ready = true
+        resolve({ tokenize: (text) => new Promise<Token[]>((ok, fail) => { const id = nextId++; pending.set(id, { resolve: ok, reject: fail }); worker.postMessage({ type: 'tokenize', id, text }) }) })
+      } else if (data.type === 'tokens' && data.id !== undefined) {
+        pending.get(data.id)?.resolve(data.tokens ?? []); pending.delete(data.id)
+      } else if (data.type === 'error') {
+        if (data.id !== undefined) { pending.get(data.id)?.reject(new Error('후리가나 분석 중 오류가 났어요.')); pending.delete(data.id) }
+        else reject(data.kind === 'script' ? new WorkerUnavailable('분석기를 작업 스레드에서 불러오지 못했어요.') : new Error('후리가나 사전을 내려받지 못했어요.'))
+      }
+    }
+    worker.postMessage({ type: 'init', js: KUROMOJI_JS_URL, dict: KUROMOJI_DICT_URL })
+  })
+}
+
+let asyncTokenizerPromise: Promise<AsyncTokenizer> | null = null
+/** 후리가나 분석기를 준비한다(처음엔 사전을 내려받는다). 작업 스레드를 쓸 수 없는 환경에서만 화면 스레드로 대신한다. */
+export function loadAsyncTokenizer(): Promise<AsyncTokenizer> {
+  asyncTokenizerPromise ??= createWorkerTokenizer().catch(async (error) => {
+    if (!(error instanceof WorkerUnavailable)) throw error
+    const tokenizer = await loadTokenizer()
+    return { tokenize: async (text: string) => tokenizer.tokenize(text) }
+  }).catch((error) => { asyncTokenizerPromise = null; throw error })
+  return asyncTokenizerPromise
 }

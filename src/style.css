@@ -531,3 +531,5 @@ a.menu-option:hover{border-color:#9fbea3}
 .script-existing-actions .story-delete{min-height:38px}
 :root[data-theme="dark"] .script-manage-row{border-color:#344239;background:#1b251f;color:#e2e9e3}
 :root[data-theme="dark"] .script-existing-actions{border-top-color:#344239}
+.script-furi-row{margin-top:10px}.script-furi-row button{width:100%;min-height:40px}
+.script-furi-row .story-primary-button{width:100%}

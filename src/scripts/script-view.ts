@@ -4,7 +4,7 @@ import {
   normalizeScriptText, parseBackup, putScripts, requestPersistentStorage, splitIntoSentences,
   type ScriptCategory, type ScriptLevel, type ScriptRecord, type ScriptStatus,
 } from './script-store'
-import { buildRubyMarkup, isValidRuby, loadTokenizer, renderRuby, stripRuby } from './furigana'
+import { buildRubyMarkupAsync, isValidRuby, loadAsyncTokenizer, renderRuby, stripRuby } from './furigana'
 import { translateJaToKo } from './translate'
 
 export const READING_XP = 10 // 독해 완료 보상(스크립트당 하루 한 번)
@@ -102,6 +102,7 @@ export const scriptViewHtml = `
             <label class="script-check"><input id="script-furigana-toggle" type="checkbox" checked /> 후리가나 표시</label>
             <button id="script-translation-all" class="script-link-button" type="button">번역 모두 보기</button>
           </div>
+          <div class="script-furi-row"><button id="script-read-regen" class="story-secondary-button" type="button">후리가나 만들기</button></div>
           <p id="script-read-status" class="script-message" role="status" aria-live="polite"></p>
         </section>
         <ol id="script-read-sentences" class="script-read-sentences"></ol>
@@ -109,9 +110,6 @@ export const scriptViewHtml = `
         <div class="script-form-actions">
           <button id="script-read-edit" class="story-secondary-button" type="button">스크립트 수정</button>
           <button id="script-read-complete" class="story-primary-button" type="button">독해 완료</button>
-        </div>
-        <div class="script-read-more">
-          <button id="script-read-regen" class="script-link-button" type="button">후리가나 다시 만들기</button>
         </div>
         <p id="script-read-history" class="script-note"></p>
       </div>
@@ -790,7 +788,7 @@ export function initScriptView(hooks: Hooks) {
         ...current,
         translations: current.translations.map((value, i) => (i === index ? translationArea.value.trim() : value)),
         rubies: current.rubies.map((value, i) => (i === index ? ruby : value)),
-      })).then(() => { item.editor.hidden = true; refreshRubyBodies(); applyTranslationView(index); if (!ruby) void ensureRubies(script.id, readRun) }).catch((error) => { message.textContent = error instanceof Error ? error.message : '저장하지 못했어요.' })
+      })).then(() => { item.editor.hidden = true; refreshRubyBodies(); applyTranslationView(index); renderFuriganaControls() }).catch((error) => { message.textContent = error instanceof Error ? error.message : '저장하지 못했어요.' })
     })
     buttons.append(cancel, save)
     item.editor.append(message, buttons)
@@ -826,23 +824,50 @@ export function initScriptView(hooks: Hooks) {
     })
   }
 
+  const regenButton = $<HTMLButtonElement>('#script-read-regen')
+  let furiBusy = false
+
+  function missingRubyCount() {
+    const script = findScript(studyId)
+    return script ? script.sentences.filter((_, index) => !script.rubies[index]).length : 0
+  }
+
+  /** 후리가나가 아직 없으면 눌러서 만들게 하고(자동으로 내려받지 않는다), 다 있으면 다시 만들기로 바꾼다. */
+  function renderFuriganaControls() {
+    const missing = missingRubyCount()
+    regenButton.disabled = furiBusy
+    regenButton.classList.toggle('story-primary-button', missing > 0)
+    regenButton.classList.toggle('story-secondary-button', missing === 0)
+    regenButton.textContent = furiBusy ? '후리가나 만드는 중…' : missing > 0 ? `후리가나 만들기 (${missing}문장)` : '후리가나 다시 만들기'
+  }
+
+  /** 후리가나를 만든다. 분석은 작업 스레드에서 하므로 만드는 동안에도 화면은 움직인다. */
   async function ensureRubies(id: string, run: number, force = false) {
     const script = findScript(id)
-    if (!script) return
-    const missing = script.sentences.map((_, index) => index).filter((index) => force || !script.rubies[index])
-    if (!missing.length) return
-    setReadStatus('후리가나를 만드는 중이에요… (처음 한 번은 사전을 내려받느라 시간이 걸릴 수 있어요)')
+    if (!script || furiBusy) return
+    const targets = script.sentences.map((_, index) => index).filter((index) => force || !script.rubies[index])
+    if (!targets.length) return
+    furiBusy = true; renderFuriganaControls()
+    setReadStatus('후리가나 사전을 준비하는 중이에요… 처음 한 번은 약 12MB를 내려받아요. 그동안 화면은 그대로 쓸 수 있어요.')
     try {
-      const tokenizer = await loadTokenizer()
+      const tokenizer = await loadAsyncTokenizer()
+      const made = new Map<number, string>()
+      for (const [position, index] of targets.entries()) {
+        if (run === readRun) setReadStatus(`후리가나 만드는 중… ${position + 1} / ${targets.length}`)
+        const current = findScript(id)
+        if (!current || current.sentences[index] === undefined) break
+        made.set(index, await buildRubyMarkupAsync(current.sentences[index], tokenizer))
+      }
       const current = findScript(id)
-      if (!current) return
-      const rubies = [...current.rubies]
-      for (const index of missing) if (index < current.sentences.length && (force || !rubies[index])) rubies[index] = buildRubyMarkup(current.sentences[index], tokenizer)
-      await persist({ ...current, rubies })
+      if (current) {
+        const rubies = [...current.rubies]
+        for (const [index, markup] of made) if (isValidRuby(markup, current.sentences[index])) rubies[index] = markup
+        await persist({ ...current, rubies })
+      }
       if (run === readRun && panel === 'read' && studyId === id) { refreshRubyBodies(); setReadStatus('') }
     } catch (error) {
-      if (run === readRun) setReadStatus(`${error instanceof Error ? error.message : '후리가나를 만들지 못했어요.'} 네트워크를 확인한 뒤 “후리가나 다시 만들기”를 눌러 주세요.`, true)
-    }
+      if (run === readRun) setReadStatus(`${error instanceof Error ? error.message : '후리가나를 만들지 못했어요.'} 네트워크를 확인한 뒤 다시 눌러 주세요.`, true)
+    } finally { furiBusy = false; if (panel === 'read') renderFuriganaControls() }
   }
 
   function openRead(id: string) {
@@ -856,7 +881,8 @@ export function initScriptView(hooks: Hooks) {
     renderReadMeta()
     translationAllButton.textContent = '번역 모두 보기'
     setReadStatus('')
-    void ensureRubies(id, readRun)
+    renderFuriganaControls()
+    if (missingRubyCount() > 0) setReadStatus('후리가나가 아직 없어요. “후리가나 만들기”를 누르면 만들어 저장해요. (처음엔 사전 약 12MB를 내려받아요)')
   }
 
   async function completeReading() {
@@ -922,9 +948,10 @@ export function initScriptView(hooks: Hooks) {
     readList.classList.toggle('hide-furigana', !furiganaToggle.checked)
     try { localStorage.setItem(FURIGANA_KEY, furiganaToggle.checked ? 'on' : 'off') } catch { /* 무시 */ }
   })
-  $('#script-read-regen').addEventListener('click', () => {
-    if (!window.confirm('모든 문장의 후리가나를 다시 만들어요. 직접 고친 후리가나는 사라져요. 계속할까요?')) return
-    void ensureRubies(studyId!, readRun, true)
+  regenButton.addEventListener('click', () => {
+    const redo = missingRubyCount() === 0
+    if (redo && !window.confirm('모든 문장의 후리가나를 다시 만들어요. 직접 고친 후리가나는 사라져요. 계속할까요?')) return
+    void ensureRubies(studyId!, readRun, redo)
   })
   if (ttsSupported) window.speechSynthesis.getVoices() // 일부 브라우저는 음성 목록을 미리 불러와야 한다
 
