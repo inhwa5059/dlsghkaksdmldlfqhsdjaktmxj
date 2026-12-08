@@ -25,7 +25,7 @@ type QuizMode = 'meaning' | 'word' | 'listening' | 'kanjiReading' | 'kanjiWritin
 type StudyMode = 'today' | 'pattern' | 'review' | 'weak' | 'star'
 type Question = { answer: Word; options: Word[]; example?: Example }
 type DailySession = { wordIds: number[]; completedIds: number[] }
-type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; darkMode: boolean; jpopFontSize: number; quizCounts: Record<QuizMode, number> }
+type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; darkMode: boolean; jpopFontSize: number; exampleFontSize: number; readingFontSize: number; listeningFontSize: number; quizCounts: Record<QuizMode, number> }
 type QuizHistoryEntry = { id: string; mode: QuizMode; completedAt: string; score: number; total: number }
 type GameState = { totalXp: number; attendanceDays: string[]; wordMissionDays: string[]; quizMissionDays: string[]; patternMissionDays: string[]; quizAnswersByDay: Record<string, number>; achievements: Record<string, string> }
 type PatternData = { version?: number; patterns: Array<{ pattern: string; meaning: string; example: string; exampleKo: string; category: string; spans: number[][] | null }> }
@@ -65,6 +65,13 @@ const QUIZ_COUNTS = [10, 15, 20, 25, 30]
 const STAR_LEVELS = [1, 2, 3] // 필수 암기 별점 단계
 const JPOP_FONT_MIN = 12
 const JPOP_FONT_MAX = 36
+// 현재 크기를 가장 작은 값(기본)으로 하고 최대 2배까지 키울 수 있다
+const TEXT_SIZES = {
+  example: { min: 13, max: 26, label: '예문·해석', cssVar: '--example-font-size', key: 'exampleFontSize' },
+  reading: { min: 17, max: 34, label: '독해 스크립트', cssVar: '--reading-font-size', key: 'readingFontSize' },
+  listening: { min: 15, max: 30, label: '청해 스크립트', cssVar: '--listening-font-size', key: 'listeningFontSize' },
+} as const
+type TextSizeKind = keyof typeof TEXT_SIZES
 const JPOP_FONT_DEFAULT = 18 // 예전 고정값은 14px였다
 const VERB_POS = ['동사', '복합동사']
 const LEVEL_TITLES = ['이세계의 길 잃은 자', '히라가나 견습생', '낡은 두루마리 낭인', '한자 결계 해독가', '어휘의 요괴 사냥꾼', '비전의 서고 수호자', '언령술사 견습', '진언의 대음양사', '천년의 대현자', '언령의 수호신']
@@ -80,7 +87,7 @@ const CATEGORY_ORDER: Record<string, string[]> = {
   '한끝 예상': ['명사', '동사', 'い형용사', 'な형용사', '접두어', '접미어', '복합동사', '부사', '외래어', '유의어'],
 }
 const QUIZ_MODES: QuizMode[] = ['meaning', 'word', 'listening', 'kanjiReading', 'kanjiWriting', 'context', 'pattern1', 'pattern2']
-const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false, darkMode: false, jpopFontSize: JPOP_FONT_DEFAULT, quizCounts: { meaning: 20, word: 20, listening: 20, kanjiReading: 20, kanjiWriting: 20, context: 20, pattern1: 20, pattern2: 20 } }
+const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false, darkMode: false, jpopFontSize: JPOP_FONT_DEFAULT, exampleFontSize: TEXT_SIZES.example.min, readingFontSize: TEXT_SIZES.reading.min, listeningFontSize: TEXT_SIZES.listening.min, quizCounts: { meaning: 20, word: 20, listening: 20, kanjiReading: 20, kanjiWriting: 20, context: 20, pattern1: 20, pattern2: 20 } }
 const root = document.querySelector<HTMLDivElement>('#app')!
 const openingNames = ['倉木麻衣', '天野愛', 'ベルダンディー']
 const openingName = openingNames[Math.floor(Math.random() * openingNames.length)]
@@ -209,6 +216,9 @@ ${scriptViewHtml}
         <label class="setting-row"><span><strong>가사 글꼴 크기</strong><small id="jpop-font-size-value"></small></span><input id="setting-jpop-font-size" class="range-input" type="range" min="${JPOP_FONT_MIN}" max="${JPOP_FONT_MAX}" step="1" aria-label="JPOP 가사 글꼴 크기"></label>
         <p id="jpop-font-preview" class="jpop-font-preview" lang="ja">今日も一日がんばろう<br>明日はきっといい天気</p>
       </section>
+      <section class="settings-group"><h2>글자 크기</h2>
+        ${(Object.keys(TEXT_SIZES) as TextSizeKind[]).map((kind) => `<label class="setting-row"><span><strong>${TEXT_SIZES[kind].label}</strong><small id="text-size-${kind}-value"></small></span><input id="setting-text-size-${kind}" class="range-input" type="range" min="${TEXT_SIZES[kind].min}" max="${TEXT_SIZES[kind].max}" step="1" aria-label="${TEXT_SIZES[kind].label} 글자 크기"></label>`).join('')}
+      </section>
       <section class="settings-group"><h2>퀴즈 문제 수</h2>
         <label class="setting-row"><span><strong>뜻 고르기</strong></span><select data-quiz-count="meaning" aria-label="뜻 고르기 문제 수"></select></label>
         <label class="setting-row"><span><strong>단어 고르기</strong></span><select data-quiz-count="word" aria-label="단어 고르기 문제 수"></select></label>
@@ -323,6 +333,21 @@ function clampJpopFontSize(value: unknown) {
 }
 
 /** JPOP 가사 글꼴 크기를 화면(CSS 변수)과 설정 슬라이더에 반영한다. */
+function clampTextSize(kind: TextSizeKind, value: unknown) {
+  const { min, max } = TEXT_SIZES[kind]
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : min
+}
+
+function applyTextSizes() {
+  for (const kind of Object.keys(TEXT_SIZES) as TextSizeKind[]) {
+    const info = TEXT_SIZES[kind]
+    const value = settings[info.key]
+    document.documentElement.style.setProperty(info.cssVar, `${value}px`)
+    ;($(`#setting-text-size-${kind}`) as HTMLInputElement).value = String(value)
+    $(`#text-size-${kind}-value`).textContent = `${value}px${value === info.min ? ' (기본)' : ''}`
+  }
+}
+
 function applyJpopFontSize() {
   document.documentElement.style.setProperty('--jpop-font-size', `${settings.jpopFontSize}px`)
   const slider = $('#setting-jpop-font-size') as HTMLInputElement
@@ -469,6 +494,9 @@ function loadUserSettings() {
       autoShowExamples: typeof saved.autoShowExamples === 'boolean' ? saved.autoShowExamples : DEFAULT_SETTINGS.autoShowExamples,
       darkMode: typeof saved.darkMode === 'boolean' ? saved.darkMode : DEFAULT_SETTINGS.darkMode,
       jpopFontSize: clampJpopFontSize(saved.jpopFontSize),
+      exampleFontSize: clampTextSize('example', saved.exampleFontSize),
+      readingFontSize: clampTextSize('reading', saved.readingFontSize),
+      listeningFontSize: clampTextSize('listening', saved.listeningFontSize),
       quizCounts: Object.fromEntries(QUIZ_MODES.map((mode) => {
         const count = saved.quizCounts?.[mode]
         return [mode, QUIZ_COUNTS.includes(count ?? -1) ? count! : DEFAULT_SETTINGS.quizCounts[mode]]
@@ -482,6 +510,7 @@ function loadUserSettings() {
   ;($('#setting-dark-mode') as HTMLInputElement).checked = settings.darkMode
   applyTheme()
   applyJpopFontSize()
+  applyTextSizes()
   renderSettings()
   updateQuizModeCounts()
   renderScopeOptions()
@@ -1983,6 +2012,12 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-scope-a
 $('#setting-auto-play').addEventListener('change', (event) => { settings.autoPlayWord = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
 $('#setting-auto-examples').addEventListener('change', (event) => { settings.autoShowExamples = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
 $('#setting-jpop-font-size').addEventListener('input', (event) => { settings.jpopFontSize = clampJpopFontSize(Number((event.currentTarget as HTMLInputElement).value)); saveSettings(); applyJpopFontSize() })
+for (const kind of Object.keys(TEXT_SIZES) as TextSizeKind[]) {
+  $(`#setting-text-size-${kind}`).addEventListener('input', (event) => {
+    settings[TEXT_SIZES[kind].key] = clampTextSize(kind, Number((event.currentTarget as HTMLInputElement).value))
+    saveSettings(); applyTextSizes()
+  })
+}
 $('#setting-dark-mode').addEventListener('change', (event) => { settings.darkMode = (event.currentTarget as HTMLInputElement).checked; saveSettings(); applyTheme() })
 for (const select of document.querySelectorAll<HTMLSelectElement>('[data-quiz-count]')) {
   select.addEventListener('change', () => {
