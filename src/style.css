@@ -616,3 +616,25 @@ a.menu-option:hover{border-color:#9fbea3}
 .flashcard,.flashcard-inner,.face{min-height:215px}
 @media(max-width:520px){.flashcard,.flashcard-inner,.face{min-height:200px}.face{padding:14px 18px}.back{padding-bottom:36px}}
 .card-top{justify-content:flex-end;min-height:22px}
+.exam-rules{margin:8px 0 12px;padding-left:20px;color:#64705f;font-size:13px;line-height:1.7}
+.exam-attempts{margin:0 0 10px;color:#344438;font-weight:700}
+.exam-heading{margin:22px 0 8px;font-size:15px}
+.exam-chart{padding:12px 8px;border:1px solid #e2e9df;border-radius:14px;background:#fff}
+.exam-chart-svg{width:100%;height:auto;display:block}
+.exam-grid{stroke:#e3e8df;stroke-width:1}
+.exam-axis{fill:#8b9488;font-size:10px}
+.exam-line{stroke:#4f8a5b;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.exam-dot{fill:#fff;stroke:#4f8a5b;stroke-width:2.5}
+.exam-value{fill:#3a5a41;font-size:10px;font-weight:700}
+.exam-empty{margin:0;padding:8px;color:#8b9488;font-size:13px;text-align:center}
+.exam-records{display:grid;gap:6px}
+.exam-record-row{display:grid;grid-template-columns:1fr auto auto 56px;align-items:center;gap:10px;padding:10px 12px;border:1px solid #e6ebe3;border-radius:12px;background:#fff;font-size:13px}
+.exam-record-row small{color:#8b9488}.exam-record-row strong{text-align:right;color:#2f6a3f}
+.exam-timer{margin:0 0 8px;padding:8px 12px;border-radius:12px;background:#eef3ea;color:#3f6a49;font-weight:800;text-align:center;font-variant-numeric:tabular-nums}
+.exam-timer.is-urgent{background:#fbe7e3;color:#a34235}
+.quiz-answer-mark.is-selected{color:var(--green)}
+:root[data-theme="dark"] .exam-chart,:root[data-theme="dark"] .exam-record-row{border-color:#344239;background:#1b251f}
+:root[data-theme="dark"] .exam-grid{stroke:#344239}:root[data-theme="dark"] .exam-dot{fill:#1b251f}
+:root[data-theme="dark"] .exam-timer{background:#222d26;color:#b8d4bd}:root[data-theme="dark"] .exam-timer.is-urgent{background:#3a2622;color:#f0b5ab}
+:root[data-theme="dark"] .exam-attempts,:root[data-theme="dark"] .exam-record-row strong{color:#b8d4bd}
+.tile-exam .tile-icon{background:#e8eef9;color:#3d5f94}

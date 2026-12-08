@@ -7,6 +7,8 @@ import { initScriptView, scriptViewHtml } from './scripts/script-view'
 import { loadAsyncTokenizer } from './scripts/furigana'
 import { cleanSentence, makeOrderPuzzle, splitBunsetsu } from './quiz-order'
 import type { OrderPuzzle } from './quiz-order'
+import { EXAM_DAILY_LIMIT, EXAM_KEY, EXAM_MINUTES, EXAM_QUESTIONS, buildExamChart, emptyExamStore, formatExamDate, loadExamStore, saveExamStore } from './exam'
+import type { ExamStore } from './exam'
 
 type Word = {
   id: number
@@ -27,7 +29,7 @@ type ScopeSelection = Record<ScopeKey, string[]> & { sourceCategories: Record<st
 type QuizMode = 'meaning' | 'word' | 'listening' | 'kanjiReading' | 'kanjiWriting' | 'context' | 'pattern1' | 'pattern2' | 'order'
 type StudyMode = 'today' | 'pattern' | 'review' | 'weak' | 'star'
 type OrderInfo = { puzzle: OrderPuzzle; meaning: string; sentence: string }
-type Question = { answer: Word; options: Word[]; example?: Example; order?: OrderInfo }
+type Question = { answer: Word; options: Word[]; example?: Example; order?: OrderInfo; mode?: QuizMode }
 type DailySession = { wordIds: number[]; completedIds: number[] }
 type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; darkMode: boolean; jpopFontSize: number; exampleFontSize: number; readingFontSize: number; listeningFontSize: number; quizCounts: Record<QuizMode, number> }
 type QuizHistoryEntry = { id: string; mode: QuizMode; completedAt: string; score: number; total: number }
@@ -46,6 +48,12 @@ const SCOPE_KEY = 'iinwha-jlpt.learning-scope.v1'
 const SCOPE_DEFAULT_MIGRATION_KEY = 'iinwha-jlpt.scope-defaults-v2'
 const SETTINGS_KEY = 'iinwha-jlpt.settings.v1'
 const DAILY_SESSIONS_KEY = 'iinwha-jlpt.daily-sessions.v1'
+let examMode = false // 지금 화면의 퀴즈가 종합 테스트인지(끝난 뒤 결과 화면까지 유지)
+let examRunning = false // 시험이 진행 중인지
+let examStore: ExamStore = emptyExamStore()
+let examTimerId = 0
+let examXp = 0
+let examDeadline = 0
 const QUIZ_HISTORY_KEY = 'iinwha-jlpt.quiz-history.v1'
 const GAME_STATE_KEY = 'iinwha-jlpt.game-state.v1'
 const STARS_KEY = 'iinwha-jlpt.stars.v1'
@@ -115,6 +123,7 @@ root.innerHTML = `
           <button id="tile-today" class="home-tile tile-today" type="button"><span class="tile-icon">📖</span><span class="tile-title">단어 학습</span><small id="today-tile-copy">학습 범위의 단어</small></button>
           <button id="tile-pattern" class="home-tile tile-pattern" type="button"><span class="tile-icon">文</span><span class="tile-title">문형 학습</span><small id="pattern-tile-copy">학습 범위의 문형</small></button>
           <button id="tile-quiz" class="home-tile tile-quiz" type="button"><span class="tile-icon">✦</span><span class="tile-title">퀴즈 도전</span><small>100점에 도전</small></button>
+          <button id="tile-exam" class="home-tile tile-exam" type="button"><span class="tile-icon">📝</span><span class="tile-title">종합 테스트</span><small id="exam-tile-copy">30문제 · 30분</small></button>
           <button id="tile-review" class="home-tile tile-review" type="button"><span class="tile-icon">↻</span><span class="tile-title">복습 세션</span><small id="review-tile-copy">복습할 단어 불러오는 중</small></button>
           <button id="tile-jpop" class="home-tile tile-jpop" type="button"><span class="tile-icon">♫</span><span class="tile-title">JPOP</span><small>가사 읽기</small></button>
           <button id="tile-listening" class="home-tile tile-listening" type="button"><span class="tile-icon">🎧</span><span class="tile-title">청해/독해</span><small id="listening-tile-copy">뉴스 · 라디오 · 스크립트</small></button>
@@ -155,6 +164,14 @@ root.innerHTML = `
             <button id="reading-script" class="menu-option" type="button"><span>📖</span><strong>독해 연습</strong><small id="reading-script-copy">독해로 분류한 스크립트를 문장별로 읽기</small></button>
             <button id="listening-script" class="menu-option" type="button"><span>🎧</span><strong>청해 연습</strong><small id="script-tile-copy">청해로 분류한 스크립트를 TTS로 듣기</small></button>
           </div>
+        </section>
+        <section id="exam-panel" class="menu-panel" hidden>
+          <h2>종합 테스트</h2><p class="subtitle">9가지 퀴즈 유형이 섞여 ${EXAM_QUESTIONS}문제가 나와요. 제한 시간은 ${EXAM_MINUTES}분, 하루 최대 ${EXAM_DAILY_LIMIT}번까지 응시할 수 있어요.</p>
+          <ul class="exam-rules"><li>시작하면 중간에 나갈 수 없고, 나가면 그 자리에서 시험이 종료돼요.</li><li>정답은 시험이 끝난 뒤에 알려 드려요.</li><li>80점 이상이면 점수 × 5 만큼 경험치를 받아요.</li></ul>
+          <p id="exam-attempts" class="exam-attempts"></p>
+          <button id="exam-start" class="primary-button" type="button">시험 시작</button>
+          <h3 class="exam-heading">점수 향상 그래프</h3><div id="exam-chart" class="exam-chart"></div>
+          <h3 class="exam-heading">점수판</h3><div id="exam-records" class="exam-records"></div>
         </section>
       </div>
     </section>
@@ -246,7 +263,7 @@ ${scriptViewHtml}
       <div class="mark-controls" aria-label="학습 결과 표시"><button class="mark-button hard" data-mark="hard" type="button"><b>⚡</b>어려움<small>10분 후</small></button><button class="mark-button good" data-mark="good" type="button"><b>✓</b>좋음<small>1일 후</small></button><button class="mark-button easy" data-mark="easy" type="button"><b>✦</b>쉬움<small>7일 후</small></button></div>
       <section id="empty-state" class="empty-state" hidden><span>✦</span><h2 id="empty-title">이번 세션을 마쳤어요</h2><p id="empty-message">다음에 다시 만나요.</p><button id="empty-home" class="primary-button" type="button">메인 메뉴</button></section>
     </section>
-    <section id="quiz" class="quiz-view" hidden><button id="quiz-home" class="back-button" type="button">← 퀴즈 선택</button><div id="quiz-play"><div class="quiz-title-row"><h1 id="quiz-title"></h1><span id="quiz-difficulty" class="quiz-difficulty" hidden>고난이도</span></div><div class="quiz-progress"><span id="quiz-counter"></span><span id="quiz-total"></span></div><div id="quiz-progress" class="quiz-answer-markers" aria-label="문제별 정답 여부"></div><p id="quiz-instruction" class="subtitle"></p><div class="question-card"><p id="question" class="quiz-question"></p><button id="listen-again" class="listen-button" type="button" hidden>🔊 다시 듣기</button></div><div id="options" class="quiz-options"></div><p id="feedback" class="quiz-feedback" aria-live="polite">보기를 선택하고 정답 확인을 눌러요.</p><button id="quiz-next" class="primary-button" type="button" disabled>정답 확인</button><div id="quiz-word-card" class="quiz-word-card" aria-label="방금 푼 단어 카드" hidden></div></div><div id="quiz-result" hidden><h1>퀴즈 결과</h1><p id="quiz-score" class="quiz-score"></p><p id="quiz-grade" class="quiz-grade"></p><p id="quiz-xp" class="quiz-xp"></p><p id="quiz-xp-detail" class="quiz-xp-detail"></p><p id="quiz-message" class="subtitle"></p><div id="quiz-review" class="quiz-review"></div><button id="quiz-retry" class="primary-button" type="button">같은 퀴즈 다시 풀기</button><button id="quiz-result-home" class="secondary-button" type="button">메인 메뉴</button></div></section>
+    <section id="quiz" class="quiz-view" hidden><button id="quiz-home" class="back-button" type="button">← 퀴즈 선택</button><div id="quiz-play"><div class="quiz-title-row"><h1 id="quiz-title"></h1><span id="quiz-difficulty" class="quiz-difficulty" hidden>고난이도</span></div><p id="exam-timer" class="exam-timer" role="timer" hidden></p><div class="quiz-progress"><span id="quiz-counter"></span><span id="quiz-total"></span></div><div id="quiz-progress" class="quiz-answer-markers" aria-label="문제별 정답 여부"></div><p id="quiz-instruction" class="subtitle"></p><div class="question-card"><p id="question" class="quiz-question"></p><button id="listen-again" class="listen-button" type="button" hidden>🔊 다시 듣기</button></div><div id="options" class="quiz-options"></div><p id="feedback" class="quiz-feedback" aria-live="polite">보기를 선택하고 정답 확인을 눌러요.</p><button id="quiz-next" class="primary-button" type="button" disabled>정답 확인</button><div id="quiz-word-card" class="quiz-word-card" aria-label="방금 푼 단어 카드" hidden></div></div><div id="quiz-result" hidden><h1>퀴즈 결과</h1><p id="quiz-score" class="quiz-score"></p><p id="quiz-grade" class="quiz-grade"></p><p id="quiz-xp" class="quiz-xp"></p><p id="quiz-xp-detail" class="quiz-xp-detail"></p><p id="quiz-message" class="subtitle"></p><div id="quiz-review" class="quiz-review"></div><button id="quiz-retry" class="primary-button" type="button">같은 퀴즈 다시 풀기</button><button id="quiz-result-home" class="secondary-button" type="button">메인 메뉴</button></div></section>
     <p id="app-version" class="app-version"></p>
     <div id="update-banner" class="update-banner" role="status" hidden><span id="update-banner-text"></span><button id="update-banner-reload" type="button">새로고침</button></div>
     <nav class="bottom-nav" aria-label="주요 메뉴"><button id="nav-home" class="nav-item is-active" type="button" aria-current="page"><span aria-hidden="true">⌂</span>홈</button><button id="nav-scope" class="nav-item" type="button"><span aria-hidden="true">☷</span>학습 범위</button><button id="nav-achievements" class="nav-item" type="button"><span aria-hidden="true">🏆</span>업적</button><button id="nav-settings" class="nav-item" type="button"><span aria-hidden="true">⚙</span>설정</button></nav>
@@ -261,6 +278,7 @@ const homeSubview = $('#home-subview')
 const homeGoal = $('#daily-goal')
 const learningDashboard = $('#learning-dashboard')
 const quizModes = $('#quiz-modes')
+const examPanel = $('#exam-panel')
 const reviewModes = $('#review-modes')
 const dailyCalendarGrid = $('#daily-calendar-grid') as HTMLDivElement
 const study = $('#study')
@@ -765,7 +783,29 @@ function achievementLabels(id: string): { name: string } {
   const [kind, a, b] = id.split(':')
   if (kind === 'level') return { name: `레벨 ${a} 달성` }
   if (kind === 'quiz') return { name: `${quizModeLabel(a as QuizMode)} ${b}점 (30문제)` }
+  if (kind === 'exam') return { name: a === 'perfect' ? '종합 테스트 100점 달성' : a === 'streak' ? `종합 테스트 연속 90점 이상 ${b}회` : `종합 테스트 누적 90점 이상 ${b}회` }
   return { name: `목표 ${a}일 연속 달성` }
+}
+
+const EXAM_STREAK_ACHIEVEMENTS = [1, 3, 5]
+const EXAM_TOTAL_ACHIEVEMENTS = [5, 10, 20]
+const EXAM_PASS_SCORE = 90
+const EXAM_XP_MIN_SCORE = 80
+const EXAM_XP_PER_POINT = 5
+
+/** 종합 테스트 기록에서 현재 연속 90점 이상 횟수와 누적 90점 이상 횟수를 센다. */
+function examStats() {
+  const ordered = examStore.records.slice().sort((a, b) => a.at.localeCompare(b.at))
+  let streak = 0
+  for (let index = ordered.length - 1; index >= 0 && ordered[index].score >= EXAM_PASS_SCORE; index--) streak++
+  return { streak, total: ordered.filter((record) => record.score >= EXAM_PASS_SCORE).length }
+}
+
+function checkExamAchievements(score: number, when: Date) {
+  const { streak, total } = examStats()
+  for (const target of EXAM_STREAK_ACHIEVEMENTS) if (streak >= target) unlockAchievement(`exam:streak:${target}`, when)
+  for (const target of EXAM_TOTAL_ACHIEVEMENTS) if (total >= target) unlockAchievement(`exam:total:${target}`, when)
+  if (score >= 100) unlockAchievement('exam:perfect', when)
 }
 
 function showAchievementToast(id: string) {
@@ -875,6 +915,12 @@ function renderAchievements() {
   for (const mode of quizModes) {
     makeSection(`퀴즈 · ${quizModeLabel(mode)}`, '30문제 · 학습 범위 전체에서만 달성돼요', QUIZ_ACHIEVEMENT_SCORES.map((score) => ({ id: `quiz:${mode}:${score}`, name: `${score}점`, progress: '미달성' })))
   }
+  const exam = examStats()
+  makeSection('종합 테스트', '30문제 종합 테스트에서 90점 이상을 받아야 해요', [
+    ...EXAM_STREAK_ACHIEVEMENTS.map((target) => ({ id: `exam:streak:${target}`, name: `연속 90점 이상 ${target}회`, progress: `현재 ${Math.min(exam.streak, target)} / ${target}회 연속` })),
+    ...EXAM_TOTAL_ACHIEVEMENTS.map((target) => ({ id: `exam:total:${target}`, name: `누적 90점 이상 ${target}회`, progress: `현재 ${Math.min(exam.total, target)} / ${target}회` })),
+    { id: 'exam:perfect', name: '100점 달성', progress: '미달성' },
+  ])
   makeSection('매일 학습 목표', `오늘의 학습 목표(단어 ${WORD_GOAL}개)를 연속으로 달성해요 · 현재 ${streak}일 연속`, STREAK_ACHIEVEMENTS.map((target) => ({ id: `streak:${target}`, name: `연속 ${target}일`, progress: `현재 ${Math.min(streak, target)} / ${target}일` })))
   $('#achievement-summary').textContent = `달성 ${done} / ${total}`
   list.replaceChildren(...sections)
@@ -1006,7 +1052,7 @@ function saveQuizResult() {
 }
 
 function resetLearningData(kind: 'marks' | 'daily' | 'quiz' | 'all') {
-  const labels = { marks: '단어 학습 데이터', daily: '날짜별 단어 학습 기록', quiz: '퀴즈 이력', all: '전체 학습 데이터, 별점, 청취 기록, 경험치와 업적' }
+  const labels = { marks: '단어 학습 데이터', daily: '날짜별 단어 학습 기록', quiz: '퀴즈 이력', all: '전체 학습 데이터, 별점, 청취 기록, 경험치, 업적과 종합 테스트 기록' }
   if (!window.confirm(`${labels[kind]}을(를) 초기화할까요? 이 작업은 되돌릴 수 없습니다.`)) return
   if (kind === 'marks' || kind === 'all') { marks = {}; localStorage.removeItem(MARKS_KEY) }
   if (kind === 'daily' || kind === 'all') { dailySessions = {}; localStorage.removeItem(DAILY_SESSIONS_KEY) }
@@ -1017,6 +1063,7 @@ function resetLearningData(kind: 'marks' | 'daily' | 'quiz' | 'all') {
     stars = {}; localStorage.removeItem(STARS_KEY); renderStarScopeOptions()
     radioStats = emptyRadioStats(); localStorage.removeItem(RADIO_STATS_KEY); renderRadioStats()
     savedStories = []; persistStories(savedStories)
+    examStore = emptyExamStore(); localStorage.removeItem(EXAM_KEY)
   }
   saveMarks(); saveDailySessions(); saveGameState(); updateMenuCounts(); renderGameProfile()
   $('#status').textContent = `${labels[kind]}을(를) 초기화했습니다.`
@@ -1297,7 +1344,7 @@ function renderMonthlyCalendar() {
   dailyCalendarGrid.replaceChildren(...blanks, ...cells)
 }
 
-function showHomeSubview(view: 'quiz' | 'review' | 'listening') {
+function showHomeSubview(view: 'quiz' | 'review' | 'listening' | 'exam') {
   homeMenu.hidden = true
   homeGoal.hidden = true
   jlptDday.hidden = true
@@ -1306,6 +1353,8 @@ function showHomeSubview(view: 'quiz' | 'review' | 'listening') {
   quizModes.hidden = view !== 'quiz'
   reviewModes.hidden = view !== 'review'
   listeningModes.hidden = view !== 'listening'
+  examPanel.hidden = view !== 'exam'
+  if (view === 'exam') renderExamPanel()
 }
 
 function renderCard() {
@@ -1546,7 +1595,7 @@ async function makeOrderQuestions(count: number): Promise<Question[]> {
     try { puzzle = makeOrderPuzzle(splitBunsetsu(await tokenizer.tokenize(sentence))) } catch { continue }
     if (!puzzle) continue
     const options = puzzle.chunks.map(chunkAsWord)
-    made.push({ answer: options[puzzle.star], options: shuffled(options), order: { puzzle, meaning, sentence } })
+    made.push({ answer: options[puzzle.star], options: shuffled(options), order: { puzzle, meaning, sentence }, mode: 'order' })
   }
   return made
 }
@@ -1561,6 +1610,7 @@ async function startOrderQuiz() {
     const nextQuestions = await makeOrderQuestions(settings.quizCounts.order)
     if (nextQuestions.length < 10) { $('#status').textContent = '현재 학습 범위에서 어순 배열 문제를 10개 이상 만들 수 없어요. 학습 범위를 넓혀 주세요.'; return }
     $('#status').textContent = ''
+    examMode = false; examRunning = false
     quizFullScope = isFullScope('order')
     quizMode = 'order'; questions = nextQuestions; answers = Array(questions.length).fill(null); quizChecked = Array(questions.length).fill(false); quizIndex = 0; quizDone = false; quizResultProcessed = false; quizXpChange = 0; quizBaseXp = 0; quizGradeBonus = 0
     home.hidden = true; study.hidden = true; quiz.hidden = false
@@ -1576,6 +1626,7 @@ function startQuiz(mode: QuizMode) {
   if (available < 10) { $('#status').textContent = `퀴즈를 시작하려면 현재 학습 범위에 출제 가능한 ${subject}이(가) 10개 이상 필요해요.`; return }
   const nextQuestions = makeQuestions(mode, Math.min(settings.quizCounts[mode], available))
   if (nextQuestions.length < 10) { $('#status').textContent = '현재 학습 범위에서 5지선다 문제를 10개 이상 만들 수 없어요. 학습 범위를 넓혀 주세요.'; return }
+  examMode = false; examRunning = false
   quizFullScope = isFullScope(mode)
   quizMode = mode; questions = nextQuestions; answers = Array(questions.length).fill(null); quizChecked = Array(questions.length).fill(false); quizIndex = 0; quizDone = false; quizResultProcessed = false; quizXpChange = 0; quizBaseXp = 0; quizGradeBonus = 0
   home.hidden = true; study.hidden = true; quiz.hidden = false
@@ -1593,10 +1644,12 @@ function speakQuizQuestion() {
 
 function renderQuiz(announceListening = false) {
   quizPlay.toggleAttribute('hidden', quizDone); quizResult.toggleAttribute('hidden', !quizDone)
+  ;($('#quiz-retry') as HTMLButtonElement).hidden = examMode
   if (quizDone) {
     const correct = questions.reduce((sum, q, i) => sum + Number(answers[i] === q.answer.id), 0)
     const score = Math.round(correct / questions.length * 100)
     const grade = score === 100 ? 'S' : score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 70 ? 'C' : 'Fail'
+    if (examMode) { renderExamResult(); return }
     if (!quizResultProcessed) {
       const xpBefore = gameState.totalXp
       const multiplier = quizMode === 'context' ? 2 : 1
@@ -1633,81 +1686,86 @@ function renderQuiz(announceListening = false) {
   review.replaceChildren(...(missed.length ? missed.map(({ q, selected }) => {
       const item = document.createElement('article'); item.className = 'review-item'
       const title = document.createElement('strong'); title.textContent = q.order ? q.order.sentence : q.answer.reading ? `${q.answer.word} (${q.answer.reading})` : q.answer.word
-      const your = document.createElement('p'); your.textContent = `내 답: ${selected ? quizOptionLabel(selected, quizMode) : '선택하지 않음'}`
-      const correctAnswer = document.createElement('p'); correctAnswer.textContent = `정답: ${quizOptionLabel(q.answer, quizMode)}`
+      const your = document.createElement('p'); your.textContent = `내 답: ${selected ? quizOptionLabel(selected, q.mode ?? quizMode) : '선택하지 않음'}`
+      const correctAnswer = document.createElement('p'); correctAnswer.textContent = `정답: ${quizOptionLabel(q.answer, q.mode ?? quizMode)}`
       item.append(title, your, correctAnswer); return item
     }) : [Object.assign(document.createElement('p'), { className: 'perfect-message', textContent: '모두 맞혔어요! 멋져요 ✦' })]))
     return
   }
   const question = questions[quizIndex]
   if (!question) return
+  const mode = question.mode ?? quizMode
+  const exam = examMode && examRunning
   const title: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성', pattern1: '문형 퀴즈 1', pattern2: '문형 퀴즈 2', order: '어순 배열' }
-  $('#quiz-title').textContent = title[quizMode]
-  $('#quiz-difficulty').toggleAttribute('hidden', quizMode !== 'context')
+  $('#quiz-title').textContent = examMode ? '종합 테스트' : title[mode]
+  const timer = $('#exam-timer'); timer.hidden = !exam; if (exam) updateExamTimer()
+  $('#quiz-difficulty').toggleAttribute('hidden', mode !== 'context')
   $('#quiz-counter').textContent = `${quizIndex + 1} / ${questions.length}`
   $('#quiz-total').textContent = `${questions.length}문제`
   const instruction: Record<QuizMode, string> = { meaning: '일본어 단어의 뜻을 고르세요.', word: '뜻에 맞는 일본어 단어를 고르세요.', listening: '발음을 듣고 해당하는 뜻을 고르세요.', kanjiReading: '한자를 보고 요미가나를 고르세요.', kanjiWriting: '요미가나에 맞는 한자 표기를 고르세요.', context: '빈칸에 들어갈 알맞은 단어를 고르세요.', pattern1: '문형의 뜻을 고르세요.', pattern2: '빈칸에 들어갈 알맞은 문형을 고르세요.', order: '★에 들어갈 알맞은 말을 고르세요.' }
-  $('#quiz-instruction').textContent = instruction[quizMode]
+  $('#quiz-instruction').textContent = examMode ? `[${title[mode]}] ${instruction[mode]}` : instruction[mode]
   const prompt = $('#question')
-  prompt.classList.toggle('meaning-question', quizMode === 'meaning' || quizMode === 'pattern1')
-  if (quizMode === 'order' && question.order) {
+  prompt.classList.toggle('meaning-question', mode === 'meaning' || mode === 'pattern1')
+  if (mode === 'order' && question.order) {
     const { puzzle } = question.order
     const sentence = document.createElement('span'); sentence.className = 'pattern-sentence order-sentence'
     const slots = puzzle.chunks.map((_, index) => (index === puzzle.star ? '★' : '＿＿')).join(' ')
     sentence.textContent = `${puzzle.prefix} ${slots} ${puzzle.suffix}`.replace(/\s{2,}/g, ' ').trim()
     prompt.replaceChildren(sentence)
-  } else if (quizMode === 'context' && question.example) {
+  } else if (mode === 'context' && question.example) {
     const escapedReading = question.answer.reading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const conjugatedForm = new RegExp(`[一-龯々ぁ-ゖァ-ヺー]+(?=\\(${escapedReading}\\))`)
     const redacted = question.example.example.replace(conjugatedForm, '＿＿＿＿')
     prompt.textContent = hideReadingAnnotations(redacted.includes('＿＿＿＿') ? redacted : question.example.example.replace(question.answer.word, '＿＿＿＿'))
-  } else if (quizMode === 'pattern2' && question.example) {
+  } else if (mode === 'pattern2' && question.example) {
     const sentence = document.createElement('span'); sentence.className = 'pattern-sentence'
     let blanked = ''; let cursor = 0
     for (const [start, end] of question.example.spans ?? []) { blanked += question.example.example.slice(cursor, start) + '＿＿＿＿'; cursor = end }
     sentence.textContent = blanked + question.example.example.slice(cursor)
     const hint = document.createElement('small'); hint.className = 'pattern-hint'; hint.textContent = question.example.meaning
     prompt.replaceChildren(sentence, hint)
-  } else if (quizMode === 'meaning' || quizMode === 'pattern1') {
+  } else if (mode === 'meaning' || mode === 'pattern1') {
     prompt.classList.add('meaning-question')
     const kanji = document.createElement('span'); kanji.className = 'meaning-kanji'; kanji.textContent = question.answer.word
     const reading = document.createElement('span'); reading.className = 'meaning-reading'; reading.textContent = question.answer.reading
     prompt.replaceChildren(kanji, reading)
   } else {
     prompt.classList.remove('meaning-question')
-    prompt.textContent = quizMode === 'word' ? question.answer.meaning : quizMode === 'kanjiReading' ? question.answer.word : quizMode === 'kanjiWriting' ? question.answer.reading : ''
+    prompt.textContent = mode === 'word' ? question.answer.meaning : mode === 'kanjiReading' ? question.answer.word : mode === 'kanjiWriting' ? question.answer.reading : ''
   }
   const questionCard = document.querySelector('.question-card')!
-  questionCard.classList.toggle('listening-prompt', quizMode === 'listening')
-  questionCard.classList.toggle('context-prompt', quizMode === 'context' || quizMode === 'pattern2' || quizMode === 'order')
+  questionCard.classList.toggle('listening-prompt', mode === 'listening')
+  questionCard.classList.toggle('context-prompt', mode === 'context' || mode === 'pattern2' || mode === 'order')
   const listenAgain = $('#listen-again') as HTMLButtonElement
-  listenAgain.hidden = quizMode !== 'listening'
-  if (announceListening && quizMode === 'listening') speakQuizQuestion()
+  listenAgain.hidden = mode !== 'listening'
+  if (announceListening && mode === 'listening') speakQuizQuestion()
   const picked = answers[quizIndex]
   const checked = quizChecked[quizIndex]
   $('#options').replaceChildren(...question.options.map((option) => {
     const button = document.createElement('button'); button.className = `quiz-option${picked === option.id ? ' is-selected' : ''}`; button.type = 'button'
     const number = document.createElement('span'); number.className = 'quiz-option-number'; number.textContent = String(question.options.indexOf(option) + 1)
-    const label = document.createElement('span'); label.className = 'quiz-option-label'; label.textContent = quizOptionLabel(option, quizMode)
+    const label = document.createElement('span'); label.className = 'quiz-option-label'; label.textContent = quizOptionLabel(option, mode)
     button.append(number, label)
     button.disabled = checked
     button.addEventListener('click', () => { if (quizChecked[quizIndex]) return; answers[quizIndex] = option.id; renderQuiz() })
     return button
   }))
-  $('#feedback').textContent = !checked ? '보기는 자유롭게 바꿀 수 있어요. 정답 확인을 눌러 채점하세요.' : picked === question.answer.id ? '🔵 정답이에요!' : `❌ 오답이에요. 정답은 ${quizOptionLabel(question.answer, quizMode)} 입니다.`
+  $('#feedback').textContent = exam ? '정답은 시험이 끝난 뒤에 알려 드려요.' : !checked ? '보기는 자유롭게 바꿀 수 있어요. 정답 확인을 눌러 채점하세요.' : picked === question.answer.id ? '🔵 정답이에요!' : `❌ 오답이에요. 정답은 ${quizOptionLabel(question.answer, mode)} 입니다.`
   // 정답을 확인하면 정답/오답과 관계없이 해당 단어의 플래시 카드를 아래에 보여 준다.
-  if (quizMode === 'order') renderOrderCard(checked ? question : null)
+  if (exam) renderQuizWordCard(null)
+  else if (mode === 'order') renderOrderCard(checked ? question : null)
   else renderQuizWordCard(checked ? question.answer : null)
   $('#quiz-progress').replaceChildren(...answers.map((answer, index) => {
     const isChecked = quizChecked[index]
-    const mark = document.createElement('span'); mark.className = `quiz-answer-mark${!isChecked ? '' : answer === questions[index].answer.id ? ' is-correct' : ' is-wrong'}`
+    const mark = document.createElement('span'); if (exam) { mark.className = `quiz-answer-mark${answer !== null ? ' is-selected' : ''}`; mark.textContent = answer !== null ? '●' : '○'; mark.setAttribute('aria-label', `${index + 1}번 ${answer !== null ? '답함' : '미답'}`); return mark }
+    mark.className = `quiz-answer-mark${!isChecked ? '' : answer === questions[index].answer.id ? ' is-correct' : ' is-wrong'}`
     mark.textContent = !isChecked ? '○' : answer === questions[index].answer.id ? '●' : '×'
     mark.setAttribute('aria-label', `${index + 1}번 ${!isChecked ? '미채점' : answer === questions[index].answer.id ? '정답' : '오답'}`)
     return mark
   }))
   const next = $('#quiz-next') as HTMLButtonElement
-  next.disabled = picked === null
-  next.textContent = !checked ? '정답 확인' : quizIndex === questions.length - 1 ? '결과 보기' : '다음 문제'
+  next.disabled = exam ? false : picked === null
+  next.textContent = exam ? (quizIndex === questions.length - 1 ? '제출' : picked === null ? '건너뛰기' : '다음 문제') : !checked ? '정답 확인' : quizIndex === questions.length - 1 ? '결과 보기' : '다음 문제'
 }
 
 /** 어순 배열: 정답을 확인하면 완성된 문장과 해석을 보여 준다. */
@@ -1997,7 +2055,7 @@ function showListeningMenu() { goHome(); showHomeSubview('listening') }
 
 function goHome() {
   home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; achievementsView.hidden = true; scripts.stop()
-  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true; listeningModes.hidden = true
+  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true; listeningModes.hidden = true; examPanel.hidden = true
   homeGoal.hidden = false; jlptDday.hidden = false; learningDashboard.hidden = false
   setActiveNav('nav-home')
   const now = new Date(); calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1)
@@ -2058,6 +2116,8 @@ $('#tile-pattern').addEventListener('click', () => startStudy('pattern'))
 $('#calendar-prev').addEventListener('click', () => { calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1); renderMonthlyCalendar() })
 $('#calendar-next').addEventListener('click', () => { calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1); renderMonthlyCalendar() })
 $('#tile-quiz').addEventListener('click', () => showHomeSubview('quiz'))
+$('#tile-exam').addEventListener('click', () => showHomeSubview('exam'))
+$('#exam-start').addEventListener('click', () => { void startExam() })
 $('#tile-review').addEventListener('click', () => showHomeSubview('review'))
 $('#subview-back').addEventListener('click', goHome)
 $('#story-home').addEventListener('click', goHome)
@@ -2138,11 +2198,160 @@ document.querySelectorAll<HTMLButtonElement>('[data-mark]').forEach((button) => 
   if (nextWord && settings.autoPlayWord) speakJapaneseText(wordSpeech(nextWord))
 }))
 $('#listen-again').addEventListener('click', speakQuizQuestion)
-function leaveQuiz() { goHome(); showHomeSubview('quiz') }
+
+// ---------- 종합 테스트 ----------
+const EXAM_ALL_MODES: QuizMode[] = QUIZ_MODES
+
+function examAttemptsLeft() { return Math.max(0, EXAM_DAILY_LIMIT - (examStore.attempts[localDateKey()] ?? 0)) }
+
+function renderExamPanel() {
+  const left = examAttemptsLeft()
+  $('#exam-attempts').textContent = examRunning ? '시험이 진행 중이에요.' : `오늘 남은 응시 횟수 ${left} / ${EXAM_DAILY_LIMIT}`
+  ;($('#exam-start') as HTMLButtonElement).disabled = left <= 0 || examRunning
+  $('#exam-tile-copy').textContent = left > 0 ? `${EXAM_QUESTIONS}문제 · ${EXAM_MINUTES}분 · 오늘 ${left}회 남음` : '오늘 응시를 모두 마쳤어요'
+  const chart = buildExamChart(examStore.records)
+  $('#exam-chart').replaceChildren(...(chart ? [chart] : [Object.assign(document.createElement('p'), { className: 'exam-empty', textContent: '시험을 2번 이상 보면 점수 향상 그래프가 나타나요.' })]))
+  const rows = examStore.records.slice().sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30)
+  $('#exam-records').replaceChildren(...(rows.length ? rows.map((record) => {
+    const row = document.createElement('div'); row.className = 'exam-record-row'
+    const date = document.createElement('span'); date.className = 'exam-record-date'; date.textContent = formatExamDate(record.at)
+    const note = document.createElement('small'); note.textContent = record.reason === 'timeout' ? '시간 종료' : record.reason === 'exit' ? '중도 종료' : record.reason === 'aborted' ? '비정상 종료' : ''
+    const score = document.createElement('strong'); score.textContent = `${record.score}점`
+    const detail = document.createElement('small'); detail.textContent = `${record.correct}/${record.total}`
+    row.append(date, note, detail, score); return row
+  }) : [Object.assign(document.createElement('p'), { className: 'exam-empty', textContent: '아직 시험 기록이 없어요.' })]))
+}
+
+function formatClock(totalSeconds: number) {
+  const seconds = Math.max(0, totalSeconds)
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
+}
+
+function updateExamTimer() {
+  const remaining = Math.ceil((examDeadline - Date.now()) / 1000)
+  const timer = $('#exam-timer')
+  timer.textContent = `남은 시간 ${formatClock(remaining)}`
+  timer.classList.toggle('is-urgent', remaining <= 300)
+  if (remaining <= 0 && examRunning) finishExam('timeout')
+}
+
+/** 30문제를 9가지 유형에서 무작위로 섞어 만든다. 출제할 수 없는 유형은 건너뛰고 다른 유형으로 채운다. */
+async function makeExamQuestions(): Promise<Question[]> {
+  const eligible = EXAM_ALL_MODES.filter((mode) => (mode === 'order' ? orderSentences().length >= 10 : quizPool(mode).length >= 10))
+  const made: Question[] = []
+  let orderAvailable = eligible.includes('order')
+  for (let round = 0; round < 4 && made.length < EXAM_QUESTIONS; round++) {
+    const usable = eligible.filter((mode) => mode !== 'order' || orderAvailable)
+    if (!usable.length) break
+    const need = EXAM_QUESTIONS - made.length
+    const counts = new Map<QuizMode, number>()
+    for (let index = 0; index < need; index++) { const mode = usable[Math.floor(Math.random() * usable.length)]; counts.set(mode, (counts.get(mode) ?? 0) + 1) }
+    for (const [mode, count] of counts) {
+      let list: Question[] = []
+      if (mode === 'order') {
+        try { list = await makeOrderQuestions(count) } catch { orderAvailable = false }
+      } else list = makeQuestions(mode, count)
+      for (const question of list) made.push({ ...question, mode })
+    }
+  }
+  return shuffled(made).slice(0, EXAM_QUESTIONS)
+}
+
+let examStarting = false
+async function startExam() {
+  if (examStarting || examRunning) return
+  if (examAttemptsLeft() <= 0) { $('#exam-attempts').textContent = `오늘은 ${EXAM_DAILY_LIMIT}번 모두 응시했어요. 내일 다시 도전해 주세요.`; return }
+  if (!window.confirm(`종합 테스트를 시작할까요?\n\n· ${EXAM_QUESTIONS}문제, 제한 시간 ${EXAM_MINUTES}분\n· 시작하면 나갈 수 없고, 나가면 바로 종료돼요\n· 오늘 응시 횟수 1회가 사용돼요 (남은 횟수 ${examAttemptsLeft()}회)`)) return
+  examStarting = true
+  const button = $('#exam-start') as HTMLButtonElement
+  button.disabled = true; $('#exam-attempts').textContent = '문제를 준비하는 중이에요…'
+  try {
+    const nextQuestions = await makeExamQuestions()
+    if (nextQuestions.length < EXAM_QUESTIONS) { $('#exam-attempts').textContent = `현재 학습 범위에서 ${EXAM_QUESTIONS}문제를 만들 수 없어요. 학습 범위를 넓혀 주세요.`; button.disabled = false; return }
+    const day = localDateKey()
+    examStore.attempts[day] = (examStore.attempts[day] ?? 0) + 1
+    examStore.inProgress = { day, startedAt: new Date().toISOString() }
+    saveExamStore(examStore)
+    examMode = true; examRunning = true; quizFullScope = false
+    quizMode = 'meaning'; questions = nextQuestions; answers = Array(questions.length).fill(null); quizChecked = Array(questions.length).fill(false); quizIndex = 0; quizDone = false; quizResultProcessed = true; quizXpChange = 0; quizBaseXp = 0; quizGradeBonus = 0
+    examDeadline = Date.now() + EXAM_MINUTES * 60 * 1000
+    window.clearInterval(examTimerId); examTimerId = window.setInterval(updateExamTimer, 500)
+    home.hidden = true; study.hidden = true; quiz.hidden = false
+    window.scrollTo({ top: 0 })
+    renderQuiz(true)
+  } catch {
+    $('#exam-attempts').textContent = '시험을 시작하지 못했어요. 다시 시도해 주세요.'; button.disabled = false
+  } finally { examStarting = false }
+}
+
+/** 시험을 끝내고 점수를 점수판에 기록한다. 풀지 못한 문제는 오답으로 센다. */
+function finishExam(reason?: 'timeout' | 'exit') {
+  if (!examRunning) return
+  examRunning = false
+  window.clearInterval(examTimerId)
+  const correct = questions.reduce((sum, q, i) => sum + Number(answers[i] === q.answer.id), 0)
+  const total = questions.length
+  const now = new Date()
+  examStore.records.push({ id: `${now.getTime()}-${Math.random().toString(36).slice(2, 8)}`, at: now.toISOString(), day: localDateKey(now), score: Math.round(correct / total * 100), correct, total, ...(reason ? { reason } : {}) })
+  examStore.records = examStore.records.slice(-200)
+  examStore.inProgress = null
+  saveExamStore(examStore)
+  const score = Math.round(correct / total * 100)
+  examXp = score >= EXAM_XP_MIN_SCORE ? score * EXAM_XP_PER_POINT : 0
+  if (examXp > 0) awardXp(examXp)
+  checkExamAchievements(score, now)
+  quizChecked = quizChecked.map(() => true)
+  quizDone = true
+  if (reason !== 'exit') renderQuiz()
+}
+
+function renderExamResult() {
+  const correct = questions.reduce((sum, q, i) => sum + Number(answers[i] === q.answer.id), 0)
+  const score = Math.round(correct / questions.length * 100)
+  const last = examStore.records[examStore.records.length - 1]
+  const scoreLabel = document.createElement('span'); scoreLabel.textContent = `${score}점`
+  const correctLabel = document.createElement('small'); correctLabel.textContent = `(${correct}/${questions.length})`
+  $('#quiz-score').replaceChildren(scoreLabel, correctLabel)
+  $('#quiz-grade').textContent = last?.reason === 'timeout' ? '시간 종료' : '종합 테스트'
+  $('#quiz-xp').textContent = examXp > 0 ? `경험치 +${examXp} XP 획득` : `${EXAM_XP_MIN_SCORE}점 이상이면 경험치를 받아요`
+  $('#quiz-xp-detail').textContent = `점수판에 기록했어요 · 남은 응시 횟수 ${examAttemptsLeft()} / ${EXAM_DAILY_LIMIT}`
+  $('#quiz-message').textContent = ''
+  ;($('#quiz-retry') as HTMLButtonElement).hidden = true
+  $('#exam-timer').hidden = true
+  const missed = questions.flatMap((q, i) => (answers[i] === q.answer.id ? [] : [{ q, selected: q.options.find((w) => w.id === answers[i]) }]))
+  $('#quiz-review').replaceChildren(...(missed.length ? missed.map(({ q, selected }) => {
+    const m = q.mode ?? quizMode
+    const item = document.createElement('article'); item.className = 'review-item'
+    const tag = document.createElement('small'); tag.textContent = quizModeLabel(m)
+    const title = document.createElement('strong'); title.textContent = q.order ? q.order.sentence : q.answer.reading ? `${q.answer.word} (${q.answer.reading})` : q.answer.word
+    const your = document.createElement('p'); your.textContent = `내 답: ${selected ? quizOptionLabel(selected, m) : '선택하지 않음'}`
+    const correctAnswer = document.createElement('p'); correctAnswer.textContent = `정답: ${quizOptionLabel(q.answer, m)}`
+    item.append(tag, title, your, correctAnswer); return item
+  }) : [Object.assign(document.createElement('p'), { className: 'perfect-message', textContent: '모두 맞혔어요! 멋져요 ✦' })]))
+}
+
+// 시험 중 다른 화면으로 나가려 하면 경고하고, 확인하면 그 자리에서 시험을 종료한다.
+document.addEventListener('click', (event) => {
+  if (!examRunning) return
+  const target = event.target as HTMLElement | null
+  if (!target?.closest('.bottom-nav .nav-item, #quiz-home, .brand, #level-trigger')) return
+  if (target.closest('#level-trigger')) return
+  if (!window.confirm('정말 나가시겠어요?\n\n시험을 나가면 바로 종료되고, 풀지 못한 문제는 오답으로 처리돼 점수가 기록돼요.')) { event.preventDefault(); event.stopPropagation(); return }
+  finishExam('exit')
+}, true)
+window.addEventListener('beforeunload', (event) => { if (examRunning) { event.preventDefault(); event.returnValue = '' } })
+
+function leaveQuiz() { goHome(); if (examMode) showHomeSubview('exam'); else showHomeSubview('quiz') }
 $('#quiz-home').addEventListener('click', leaveQuiz)
 $('#quiz-result-home').addEventListener('click', leaveQuiz)
 $('#quiz-retry').addEventListener('click', () => startQuiz(quizMode))
 $('#quiz-next').addEventListener('click', () => {
+  if (examMode && examRunning) {
+    quizChecked[quizIndex] = true
+    if (quizIndex === questions.length - 1) finishExam()
+    else { quizIndex++; renderQuiz(true) }
+    return
+  }
   if (answers[quizIndex] === null) return
   if (!quizChecked[quizIndex]) { quizChecked[quizIndex] = true; renderQuiz(); return }
   if (quizIndex === questions.length - 1) quizDone = true
@@ -2161,6 +2370,12 @@ async function initialize() {
     const jpopData = (await jpopResponse.json()) as JpopData
     jpopSongs = Array.isArray(jpopData.songs) ? jpopData.songs.filter((song) => song && typeof song.id === 'string' && typeof song.artist === 'string' && typeof song.title === 'string' && Array.isArray(song.lyrics)).map((song) => ({ ...song, lyrics: song.lyrics.map((line) => String(line ?? '')) })) : []
   } else $('#jpop-status').textContent = 'JPOP 가사 데이터를 불러오지 못했습니다.'
+  examStore = loadExamStore()
+  if (examStore.inProgress) { // 시험 도중 앱이 닫힌 경우: 종료된 것으로 보고 0점으로 기록한다
+    const startedAt = examStore.inProgress.startedAt
+    examStore.records.push({ id: `${startedAt}-aborted`, at: startedAt, day: examStore.inProgress.day, score: 0, correct: 0, total: EXAM_QUESTIONS, reason: 'aborted' })
+    examStore.inProgress = null; saveExamStore(examStore)
+  }
   examplesById = new Map<number, Example[]>()
   for (const example of exampleData.items ?? []) examplesById.set(example.id, [...(examplesById.get(example.id) ?? []), example])
   patterns = []
