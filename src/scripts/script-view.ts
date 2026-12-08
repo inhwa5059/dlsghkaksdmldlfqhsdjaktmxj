@@ -229,56 +229,23 @@ export function initScriptView(hooks: Hooks) {
       listEl.append(el('p', 'story-empty', mode === 'manage' ? '저장된 스크립트가 없어요. “새 스크립트”로 첫 스크립트를 추가해 보세요.' : `${mode === 'reading' ? '독해' : '청해'}로 분류된 스크립트가 없어요. “스크립트 관리”에서 등록하거나 분류를 바꿔 주세요.`))
       return
     }
-    if (mode === 'manage') {
-      // 관리 목록: 제목 · 난이도 · 주제 · 입력일만 간단히 보여 주고, 누르면 내용 확인·수정 화면으로 간다.
-      for (const script of items) {
-        const row = el('button', 'script-manage-row'); row.type = 'button'
-        const top = el('span', 'script-manage-top')
-        top.append(el('strong', 'script-card-title', script.title), el('span', `script-level-badge level-${script.level}`, script.level))
-        const sub = el('span', 'script-manage-sub')
-        sub.append(el('span', undefined, `주제 ${script.topic || '—'}`), el('span', undefined, `입력일 ${formatDate(script.createdAt)}`))
-        row.append(top, sub)
-        row.addEventListener('click', () => { editReturn = 'list'; openEdit(script.id) })
-        listEl.append(row)
-      }
-      return
-    }
+    // 관리·청해·독해 목록 모두 한 줄에 하나씩: 제목 · 난이도 · 주제 · 입력일. 연습 목록은 학습 상태도 함께 보여 주고, 누르면 학습을 시작한다.
     for (const script of items) {
-      const card = el('article', 'script-card')
-      const head = el('div', 'script-card-head')
-      head.append(el('strong', 'script-card-title', script.title), el('span', `script-level-badge level-${script.level}`, script.level))
-      const track = mode === 'reading' ? script.reading : script
-      head.append(el('span', `script-status status-${track.status}`, statusLabel(script, mode) + (track.completions.length ? ` · ${track.completions.length}회` : '')))
-      card.append(head)
-
-      const meta = el('dl', 'script-meta')
-      const addRow = (label: string, value: string | HTMLElement) => {
-        const row = el('div')
-        row.append(el('dt', undefined, label))
-        const dd = el('dd')
-        if (typeof value === 'string') dd.textContent = value
-        else dd.append(value)
-        row.append(dd)
-        meta.append(row)
+      const row = el('button', 'script-manage-row'); row.type = 'button'
+      const top = el('span', 'script-manage-top')
+      top.append(el('strong', 'script-card-title', script.title), el('span', `script-level-badge level-${script.level}`, script.level))
+      if (mode !== 'manage') {
+        const track = mode === 'reading' ? script.reading : script
+        top.append(el('span', `script-status status-${track.status}`, statusLabel(script, mode) + (track.completions.length ? ` · ${track.completions.length}회` : '')))
       }
-      const url = safeUrl(script.sourceUrl)
-      if (url) {
-        const link = el('a', undefined, url.hostname.replace(/^www\./, ''))
-        link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer'
-        addRow('출처', link)
-      } else addRow('출처', script.sourceUrl || '—')
-      if (script.topic) addRow('주제', script.topic)
-      addRow('입력일', formatDate(script.createdAt))
-      addRow('최근 학습일', formatDate(track.lastStudiedAt))
-      addRow('문장 수', `${script.sentences.length}문장`)
-      card.append(meta)
-
-      const actions = el('div', 'script-card-actions')
-      const study = el('button', 'story-primary-button', mode === 'reading' ? '독해 시작' : '청해 시작'); study.type = 'button'
-      study.addEventListener('click', () => (mode === 'reading' ? openRead(script.id) : openStudy(script.id)))
-      actions.append(study)
-      card.append(actions)
-      listEl.append(card)
+      const sub = el('span', 'script-manage-sub')
+      sub.append(el('span', undefined, `주제 ${script.topic || '—'}`), el('span', undefined, `입력일 ${formatDate(script.createdAt)}`))
+      row.append(top, sub)
+      row.addEventListener('click', () => {
+        if (mode === 'manage') { editReturn = 'list'; openEdit(script.id) } else if (mode === 'reading') openRead(script.id)
+        else openStudy(script.id)
+      })
+      listEl.append(row)
     }
   }
 

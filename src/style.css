@@ -533,3 +533,44 @@ a.menu-option:hover{border-color:#9fbea3}
 :root[data-theme="dark"] .script-existing-actions{border-top-color:#344239}
 .script-furi-row{margin-top:10px}.script-furi-row button{width:100%;min-height:40px}
 .script-furi-row .story-primary-button{width:100%}
+
+/* ── 타이틀·오프닝·D-day·레벨·업적 ── */
+.script-check input,.script-categories input[type="checkbox"]{width:auto!important;min-height:0;margin:0;padding:0;flex:0 0 auto}
+.script-check{white-space:nowrap}
+.brand{font-size:25px}
+@media(max-width:520px){.brand{font-size:20px}}
+@media(max-width:350px){.brand{font-size:18px}}
+.opening-version{color:#8a9387;font-size:10px;letter-spacing:.02em}
+.dday-top{margin:0 0 14px;padding:11px 14px;display:flex;align-items:baseline;justify-content:center;gap:4px;border:1px solid #e3e9df;border-radius:14px;background:#fffefa;color:#4c5d50;font-size:14px;font-weight:700;letter-spacing:.02em}
+.dday-top[hidden]{display:none}
+:root[data-theme="dark"] .dday-top{border-color:#344239;background:#1b251f;color:#c7d2c9}
+.header-avatar{background:#fff}
+.level-trigger>span:first-child,#level-trigger-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.level-dialog-avatar{object-fit:cover}
+.bottom-nav{grid-template-columns:repeat(4,1fr)}
+.achievement-summary{margin:12px 0 4px;color:#4c5d50;font-size:14px;font-weight:700}
+.achievement-section{margin-top:16px;padding:14px;border:1px solid #e3e9df;border-radius:16px;background:#fff}
+.achievement-section h2{margin:0;color:#344438;font-size:15px}
+.achievement-note{margin:5px 0 0;color:#7d877a;font-size:11px;line-height:1.5}
+.achievement-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin-top:11px}
+.achievement-item{display:grid;justify-items:center;gap:3px;padding:11px 6px;border:1px solid #e6ebe3;border-radius:12px;background:#f7f9f5;color:#8a9387;text-align:center}
+.achievement-item strong{color:#6f7a6c;font-size:12px}
+.achievement-item small{font-size:10px;line-height:1.35}
+.achievement-icon{font-size:22px;line-height:1;filter:grayscale(1);opacity:.55}
+.achievement-item.is-unlocked{border-color:#e0c76a;background:#fff8dc}
+.achievement-item.is-unlocked strong{color:#5d4a14}.achievement-item.is-unlocked small{color:#8a6d1c;font-weight:700}
+.achievement-item.is-unlocked .achievement-icon{filter:none;opacity:1}
+.achievement-toast{position:fixed;z-index:35;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);max-width:calc(100% - 28px);padding:11px 16px;border-radius:14px;background:#26402f;color:#fff;font-size:13px;font-weight:700;box-shadow:0 10px 30px rgba(20,35,25,.3)}
+.achievement-toast[hidden]{display:none}
+:root[data-theme="dark"] .achievement-section{border-color:#344239;background:#1b251f}
+:root[data-theme="dark"] .achievement-section h2{color:#e2e9e3}
+:root[data-theme="dark"] .achievement-summary{color:#c7d2c9}
+:root[data-theme="dark"] .achievement-item{border-color:#344239;background:#222e26;color:#9eaaa0}
+:root[data-theme="dark"] .achievement-item strong{color:#b9c6bc}
+:root[data-theme="dark"] .achievement-item.is-unlocked{border-color:#8a7a2c;background:#3a3420}
+:root[data-theme="dark"] .achievement-item.is-unlocked strong{color:#f0dfa0}:root[data-theme="dark"] .achievement-item.is-unlocked small{color:#e6c96e}
+@media(max-width:520px){:root .level-trigger{width:150px}}
+@media(max-width:520px){:root .level-trigger{width:142px;grid-template-columns:1fr;row-gap:2px;padding:5px 7px}#level-trigger-title{font-size:10px!important}#level-trigger-xp{font-size:9px!important}}
+.brand{white-space:nowrap}
+@media(max-width:520px){:root .brand{font-size:17px}:root .level-trigger{width:136px}}
+@media(max-width:350px){:root .brand{font-size:15px}:root .level-trigger{width:120px}}
