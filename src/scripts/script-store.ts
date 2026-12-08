@@ -3,6 +3,7 @@ import { isValidRuby } from './furigana'
 
 export type ScriptLevel = 'N3' | 'N2' | 'N1'
 export type ScriptStatus = 'new' | 'learning' | 'done'
+export type ScriptCategory = 'listening' | 'reading' // 청해 / 독해 (둘 다 가능)
 /** 독해 학습 기록. 청해(status/lastStudiedAt/completions)와 따로 쌓는다. */
 export type ReadingProgress = {
   status: ScriptStatus
@@ -15,6 +16,7 @@ export type ScriptRecord = {
   title: string
   level: ScriptLevel
   topic: string
+  categories: ScriptCategory[] // 어느 연습에 나타날지(청해/독해/둘 다)
   sourceUrl: string
   originalText: string
   sentences: string[]
@@ -30,6 +32,7 @@ export type ScriptRecord = {
 export function emptyReading(): ReadingProgress { return { status: 'new', lastStudiedAt: null, completions: [], readIndexes: [] } }
 
 export const SCRIPT_LEVELS: ScriptLevel[] = ['N3', 'N2', 'N1']
+export const SCRIPT_CATEGORIES: ScriptCategory[] = ['listening', 'reading']
 export const SCRIPT_MAX_CHARS = 30000
 export const SCRIPT_MAX_SENTENCES = 2000
 
@@ -152,6 +155,7 @@ export function sanitizeScript(raw: unknown): ScriptRecord | null {
     title: cleanText(item.title, 80) || '제목 없음',
     level,
     topic: cleanText(item.topic, 40),
+    categories: sanitizeCategories(item.categories),
     sourceUrl: cleanText(item.sourceUrl, 500),
     originalText: originalText || sentences.join('\n'),
     sentences,
@@ -163,6 +167,12 @@ export function sanitizeScript(raw: unknown): ScriptRecord | null {
     completions,
     reading: sanitizeReading(item.reading, sentences.length),
   }
+}
+
+/** 분류가 없거나 올바르지 않으면(예전 데이터) 청해·독해 모두에 나타나게 한다. */
+function sanitizeCategories(raw: unknown): ScriptCategory[] {
+  const list = Array.isArray(raw) ? SCRIPT_CATEGORIES.filter((category) => raw.includes(category)) : []
+  return list.length ? list : [...SCRIPT_CATEGORIES]
 }
 
 function sanitizeReading(raw: unknown, sentenceCount: number): ReadingProgress {

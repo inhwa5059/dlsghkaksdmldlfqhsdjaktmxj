@@ -98,8 +98,7 @@ root.innerHTML = `
           <button id="tile-quiz" class="home-tile tile-quiz" type="button"><span class="tile-icon">✦</span><span class="tile-title">퀴즈 도전</span><small>100점에 도전</small></button>
           <button id="tile-review" class="home-tile tile-review" type="button"><span class="tile-icon">↻</span><span class="tile-title">복습 세션</span><small id="review-tile-copy">복습할 단어 불러오는 중</small></button>
           <button id="tile-jpop" class="home-tile tile-jpop" type="button"><span class="tile-icon">♫</span><span class="tile-title">JPOP</span><small>가사 읽기</small></button>
-          <button id="tile-listening" class="home-tile tile-listening" type="button"><span class="tile-icon">🎧</span><span class="tile-title">청해 연습</span><small id="listening-tile-copy">라디오 · 스크립트</small></button>
-          <button id="tile-reading" class="home-tile tile-reading" type="button"><span class="tile-icon">📰</span><span class="tile-title">독해 연습</span><small>NHK 뉴스 · 스크립트</small></button>
+          <button id="tile-listening" class="home-tile tile-listening" type="button"><span class="tile-icon">🎧</span><span class="tile-title">청해/독해</span><small id="listening-tile-copy">뉴스 · 라디오 · 스크립트</small></button>
         </div>
       </div>
       <section id="learning-dashboard" class="learning-dashboard"><div class="dashboard-heading"><h2>이번 주 학습 기록</h2><button id="learned-summary-toggle" type="button" aria-expanded="false">학습한 단어 <strong id="learned-total">0개</strong>⌄</button></div><div id="weekly-chart" class="weekly-chart" aria-label="이번 주 요일별 학습 단어 수"></div><section id="daily-history" class="history-panel" hidden><div id="daily-history-list" class="history-list"></div></section><div class="dashboard-heading month-heading"><h2>이번 달 학습 기록</h2><span id="month-total" class="month-total"></span></div><div class="calendar-month-nav"><button id="calendar-prev" type="button" aria-label="이전 달">‹</button><h3 id="calendar-title"></h3><button id="calendar-next" type="button" aria-label="다음 달">›</button></div><div class="calendar-weekdays" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div id="daily-calendar-grid" class="daily-calendar-grid" aria-label="날짜별 학습한 단어 수"></div><div class="dashboard-heading recent-heading"><h2>최근 퀴즈</h2><button id="quiz-summary-toggle" type="button" aria-expanded="false">전체 기록⌄</button></div><div id="dashboard-recent-quizzes" class="dashboard-recent-quizzes"></div><section id="quiz-history" class="history-panel" hidden><div id="recent-quiz-history" class="history-list"></div></section></section>
@@ -127,25 +126,21 @@ root.innerHTML = `
           </div>
         </section>
         <section id="listening-modes" class="menu-panel" hidden>
-          <h2>청해 연습</h2><p class="subtitle">일본어를 귀로 익혀요.</p>
+          <h2>청해/독해</h2><p class="subtitle">뉴스를 읽고 듣고, 스크립트로 연습해요.</p>
           <div class="menu-options">
-            <button id="listening-radio" class="menu-option" type="button"><span>📻</span><strong>실시간 라디오</strong><small id="radio-tile-copy">NHK WORLD RADIO JAPAN 라이브</small></button>
-            <button id="listening-script" class="menu-option" type="button"><span>📝</span><strong>스크립트 학습</strong><small id="script-tile-copy">붙여 넣은 스크립트를 TTS로 연습</small></button>
-          </div>
-        </section>
-        <section id="reading-modes" class="menu-panel" hidden>
-          <h2>독해 연습</h2><p class="subtitle">뉴스를 읽고, 스크립트를 붙여 넣어 문장 단위로 익혀요.</p>
-          <div class="menu-options">
-            <a id="reading-nhk-easy" class="menu-option" href="https://www3.nhk.or.jp/news/easy/" target="_blank" rel="noopener noreferrer"><span>🗞️</span><strong>NHK NEWS WEB EASY</strong><small>쉬운 일본어 뉴스 사이트 열기 ↗</small></a>
-            <a id="reading-nhk-news" class="menu-option" href="https://www3.nhk.or.jp/news/" target="_blank" rel="noopener noreferrer"><span>📺</span><strong>NHK NEWS</strong><small>NHK 뉴스 사이트 열기 ↗</small></a>
-            <button id="reading-script" class="menu-option" type="button"><span>📖</span><strong>스크립트 독해</strong><small id="reading-script-copy">붙여 넣은 뉴스 스크립트를 문장별로 읽기</small></button>
+            <a id="reading-nhk-easy" class="menu-option" href="https://www3.nhk.or.jp/news/easy/" target="_blank" rel="noopener noreferrer"><span>🗞️</span><strong>NHK 뉴스 EASY</strong><small>NHK NEWS WEB EASY 사이트 열기 ↗</small></a>
+            <a id="reading-nhk-news" class="menu-option" href="https://www3.nhk.or.jp/news/" target="_blank" rel="noopener noreferrer"><span>📺</span><strong>NHK 뉴스</strong><small>NHK NEWS 사이트 열기 ↗</small></a>
+            <button id="listening-radio" class="menu-option" type="button"><span>📻</span><strong>NHK 실시간 라디오</strong><small id="radio-tile-copy">NHK WORLD RADIO JAPAN 라이브</small></button>
+            <button id="script-manage" class="menu-option" type="button"><span>🗂️</span><strong>스크립트 관리</strong><small id="script-manage-copy">스크립트 등록 · 수정 · 내보내기</small></button>
+            <button id="reading-script" class="menu-option" type="button"><span>📖</span><strong>독해 연습</strong><small id="reading-script-copy">독해로 분류한 스크립트를 문장별로 읽기</small></button>
+            <button id="listening-script" class="menu-option" type="button"><span>🎧</span><strong>청해 연습</strong><small id="script-tile-copy">청해로 분류한 스크립트를 TTS로 듣기</small></button>
           </div>
         </section>
       </div>
     </section>
 ${scriptViewHtml}
     <section id="radio-view" class="radio-view page-view" hidden>
-      <button id="radio-back" class="back-button" type="button">← 청해 연습</button>
+      <button id="radio-back" class="back-button" type="button">← 청해/독해</button>
       <div class="intro"><h1>실시간 라디오</h1><p class="subtitle">NHK WORLD RADIO JAPAN 일본어 방송을 들으며 귀를 열어요.</p></div>
       <section class="radio-player" aria-label="라디오 플레이어">
         <div class="radio-status-row"><span id="radio-dot" class="radio-dot" aria-hidden="true"></span><strong id="radio-status" aria-live="polite">정지됨</strong></div>
@@ -253,9 +248,8 @@ const storyView = $('#story-view')
 const jpopView = $('#jpop-view')
 const radioView = $('#radio-view')
 const scriptView = $('#script-view')
-const scripts = initScriptView({ onBack: (mode) => (mode === 'reading' ? showReadingMenu() : showListeningMenu()), awardXp: (amount) => awardXp(amount), onCountChange: (count) => { $('#script-tile-copy').textContent = count ? `저장된 스크립트 ${count}개` : '붙여 넣은 스크립트를 TTS로 연습'; $('#reading-script-copy').textContent = count ? `저장된 스크립트 ${count}개` : '붙여 넣은 뉴스 스크립트를 문장별로 읽기' } })
+const scripts = initScriptView({ onBack: () => showListeningMenu(), awardXp: (amount) => awardXp(amount), onCountChange: (counts) => { $('#script-manage-copy').textContent = counts.total ? `저장된 스크립트 ${counts.total}개 · 등록 · 수정 · 내보내기` : '스크립트 등록 · 수정 · 내보내기'; $('#script-tile-copy').textContent = counts.listening ? `청해 스크립트 ${counts.listening}개` : '청해로 분류한 스크립트를 TTS로 듣기'; $('#reading-script-copy').textContent = counts.reading ? `독해 스크립트 ${counts.reading}개` : '독해로 분류한 스크립트를 문장별로 읽기' } })
 const listeningModes = $('#listening-modes')
-const readingModes = $('#reading-modes')
 const jpopLyricsPanel = $('#jpop-lyrics-panel')
 const storyCreatePanel = $('#story-create-panel')
 const storyListPanel = $('#story-list-panel')
@@ -1117,7 +1111,7 @@ function renderMonthlyCalendar() {
   dailyCalendarGrid.replaceChildren(...blanks, ...cells)
 }
 
-function showHomeSubview(view: 'quiz' | 'review' | 'listening' | 'reading') {
+function showHomeSubview(view: 'quiz' | 'review' | 'listening') {
   homeMenu.hidden = true
   homeGoal.hidden = true
   learningDashboard.hidden = true
@@ -1125,7 +1119,6 @@ function showHomeSubview(view: 'quiz' | 'review' | 'listening' | 'reading') {
   quizModes.hidden = view !== 'quiz'
   reviewModes.hidden = view !== 'review'
   listeningModes.hidden = view !== 'listening'
-  readingModes.hidden = view !== 'reading'
 }
 
 function renderCard() {
@@ -1301,19 +1294,20 @@ function partOfSpeechGroup(word: Word) { return isVerb(word) ? VERB_POS[0] : wor
 function lastKana(word: Word) { return Array.from((word.reading || word.word).trim()).pop() ?? '' }
 
 /**
- * 오답 보기로 쓸 수 있는지: 정답과 같은 품사여야 하고, 정답이 동사이면 읽기의 마지막 글자까지 같아야 한다.
- * (예: 정답이 くる 이면 る로 끝나는 동사만) 문형은 문형끼리만 비교한다.
+ * 오답 보기로 쓸 수 있는지: 모든 퀴즈에서 정답과 같은 품사여야 한다. 동사의 어미 제약(읽기의 마지막 글자까지 같아야 함,
+ * 예: 정답이 くる 이면 る로 끝나는 동사만)은 '한자 읽기·표기 공략'에만 적용한다. 문형은 문형끼리만 비교한다.
  */
-function fitsAnswerKind(answer: Word, candidate: Word) {
+function fitsAnswerKind(answer: Word, candidate: Word, mode: QuizMode) {
   if (isPattern(answer) || isPattern(candidate)) return isPattern(answer) === isPattern(candidate)
   if (partOfSpeechGroup(candidate) !== partOfSpeechGroup(answer)) return false
+  if (mode !== 'kanjiReading' && mode !== 'kanjiWriting') return true
   return !isVerb(answer) || lastKana(candidate) === lastKana(answer)
 }
 
 function makeQuestions(mode: QuizMode, questionCount: number): Question[] {
   const poolWords = quizPool(mode)
   const made: Question[] = []
-  // 같은 품사(동사는 같은 어미)의 보기를 4개 채울 수 없는 단어는 건너뛰고, 다음 후보로 문제 수를 채운다.
+  // 같은 품사(한자 읽기·표기 공략의 동사는 같은 어미)의 보기를 4개 채울 수 없는 단어는 건너뛰고, 다음 후보로 문제 수를 채운다.
   for (const answer of shuffled(poolWords)) {
     if (made.length >= questionCount) break
     const examples = examplesById.get(answer.id) ?? []
@@ -1324,7 +1318,7 @@ function makeQuestions(mode: QuizMode, questionCount: number): Question[] {
     const core = (word: Word) => word.word.replace(/\([^)]*\)|お\/ご|[～\s]/g, '')
     const overlaps = (word: Word) => isPattern(word) && core(word).length >= 2 && core(answer).length >= 2 && (core(word).includes(core(answer)) || core(answer).includes(core(word)))
     const similarity = (word: Word) => isPattern(word) ? Number(word.category !== answer.category) + 2 * Number(word.word.startsWith('～') !== answer.word.startsWith('～')) : 0
-    const candidates = poolWords.filter((word) => word.id !== answer.id && fitsAnswerKind(answer, word) && quizOptionLabel(word, mode) !== answerLabel && (!isPattern(word) || word.word !== answer.word) && !overlaps(word))
+    const candidates = poolWords.filter((word) => word.id !== answer.id && fitsAnswerKind(answer, word, mode) && quizOptionLabel(word, mode) !== answerLabel && (!isPattern(word) || word.word !== answer.word) && !overlaps(word))
     const distractors = shuffled(candidates).sort((a, b) => similarity(a) - similarity(b)).filter((word, index, options) => options.findIndex((candidate) => quizOptionLabel(candidate, mode) === quizOptionLabel(word, mode)) === index).slice(0, 4)
     if (distractors.length === 4) made.push({ answer, options: shuffled([answer, ...distractors]), example })
   }
@@ -1502,7 +1496,7 @@ function quizOptionLabel(word: Word, mode: QuizMode) {
   return word.meaning
 }
 
-// ---------- 청해 연습: 실시간 라디오 ----------
+// ---------- 청해/독해: NHK 실시간 라디오 ----------
 let radioStats: RadioStats = { byDay: {}, totalSeconds: 0, xpBlocks: 0 }
 let radioState: RadioState = 'idle'
 let radioAudio: HTMLAudioElement | null = null
@@ -1605,7 +1599,7 @@ function setRadioState(state: RadioState, message = '') {
   toggle.textContent = active ? '⏸ 일시정지' : state === 'error' ? '↻ 다시 시도' : '▶ 재생'
   toggle.setAttribute('aria-pressed', String(active))
   const error = $('#radio-error'); error.textContent = state === 'error' ? message : ''; error.hidden = state !== 'error'
-  $('#listening-tile-copy').textContent = state === 'playing' || state === 'buffering' ? '● 라디오 재생 중' : '라디오 · 스크립트'
+  $('#listening-tile-copy').textContent = state === 'playing' || state === 'buffering' ? '● 라디오 재생 중' : '뉴스 · 라디오 · 스크립트'
   if (state !== 'playing' && state !== 'buffering') radioLastWall = 0
   if (state === 'paused' || state === 'error' || state === 'idle') saveRadioStats()
 }
@@ -1717,17 +1711,16 @@ function showRadioPage() {
   setActiveNav('nav-home'); renderRadioStats()
 }
 
-function showScriptPage(mode: 'listening' | 'reading') {
+function showScriptPage(mode: 'listening' | 'reading' | 'manage') {
   home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = false
   setActiveNav('nav-home'); void scripts.show(mode)
 }
 
 function showListeningMenu() { goHome(); showHomeSubview('listening') }
-function showReadingMenu() { goHome(); showHomeSubview('reading') }
 
 function goHome() {
   home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; scripts.stop()
-  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true; listeningModes.hidden = true; readingModes.hidden = true
+  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true; listeningModes.hidden = true
   homeGoal.hidden = false; learningDashboard.hidden = false
   setActiveNav('nav-home')
   const now = new Date(); calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1)
@@ -1759,10 +1752,10 @@ $('#nav-settings').addEventListener('click', showSettingsPage)
 $('#tile-jpop').addEventListener('click', showJpopPage)
 $('#update-banner-reload').addEventListener('click', reloadForUpdate)
 $('#tile-listening').addEventListener('click', () => showHomeSubview('listening'))
-$('#tile-reading').addEventListener('click', () => showHomeSubview('reading'))
 $('#listening-radio').addEventListener('click', showRadioPage)
 $('#listening-script').addEventListener('click', () => showScriptPage('listening'))
 $('#reading-script').addEventListener('click', () => showScriptPage('reading'))
+$('#script-manage').addEventListener('click', () => showScriptPage('manage'))
 $('#radio-back').addEventListener('click', showListeningMenu)
 $('#radio-toggle').addEventListener('click', () => { if (radioState === 'playing' || radioState === 'buffering' || radioState === 'loading') pauseRadio(); else void startRadio() })
 window.addEventListener('pagehide', saveRadioStats)

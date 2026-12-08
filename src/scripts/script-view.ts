@@ -2,7 +2,7 @@
 import {
   SCRIPT_LEVELS, SCRIPT_MAX_CHARS, SCRIPT_MAX_SENTENCES, createBackup, deleteScript, emptyReading, loadAllScripts, newScriptId,
   normalizeScriptText, parseBackup, putScripts, requestPersistentStorage, splitIntoSentences,
-  type ScriptLevel, type ScriptRecord, type ScriptStatus,
+  type ScriptCategory, type ScriptLevel, type ScriptRecord, type ScriptStatus,
 } from './script-store'
 import { buildRubyMarkup, isValidRuby, loadTokenizer, renderRuby, stripRuby } from './furigana'
 import { translateJaToKo } from './translate'
@@ -16,15 +16,15 @@ export const scriptViewHtml = `
 
       <div id="script-list-panel">
         <div class="intro"><h1 id="script-list-title">스크립트 학습</h1><p id="script-list-sub" class="subtitle"></p></div>
-        <div class="script-toolbar">
+        <div id="script-toolbar" class="script-toolbar">
           <button id="script-new" class="story-primary-button" type="button">＋ 새 스크립트</button>
-          <button id="script-export" class="story-secondary-button" type="button">백업 내보내기</button>
+          <button id="script-export" class="story-secondary-button" type="button">전체 내보내기 (JSON 저장)</button>
           <button id="script-import" class="story-secondary-button" type="button">백업 가져오기</button>
           <input id="script-import-file" type="file" accept="application/json,.json" hidden />
         </div>
         <p id="script-message" class="script-message" role="status" aria-live="polite"></p>
         <div id="script-list" class="script-list"></div>
-        <p class="script-note">스크립트는 이 브라우저 안에만 저장돼요. 브라우저 데이터를 지우면 사라질 수 있으니 가끔 백업 파일로 내보내 두세요.</p>
+        <p id="script-list-note" class="script-note">스크립트는 이 브라우저 안에만 저장돼요. 브라우저 데이터를 지우면 사라질 수 있으니 가끔 백업 파일로 내보내 두세요.</p>
       </div>
 
       <div id="script-edit-panel" hidden>
@@ -35,6 +35,10 @@ export const scriptViewHtml = `
             <label class="script-field"><span>난이도</span><select id="script-level"></select></label>
             <label class="script-field"><span>주제</span><input id="script-topic" type="text" maxlength="40" placeholder="예: 일상, 뉴스, 여행" /></label>
           </div>
+          <fieldset class="script-field script-categories"><legend>분류 (연습에 나타날 곳)</legend>
+            <label class="script-check"><input id="script-cat-listening" type="checkbox" checked /> 청해</label>
+            <label class="script-check"><input id="script-cat-reading" type="checkbox" checked /> 독해</label>
+          </fieldset>
           <label class="script-field"><span>출처 URL</span><input id="script-url" type="url" maxlength="500" inputmode="url" placeholder="https://" /></label>
           <label class="script-field"><span>원문 (직접 붙여 넣기)</span><textarea id="script-original" rows="8" placeholder="스크립트 원문을 여기에 붙여 넣어 주세요."></textarea></label>
           <div class="script-split-row">
@@ -57,6 +61,10 @@ export const scriptViewHtml = `
           <div class="script-form-actions">
             <button id="script-cancel" class="story-secondary-button" type="button">취소</button>
             <button id="script-save" class="story-primary-button" type="submit">저장</button>
+          </div>
+          <div id="script-existing-actions" class="script-existing-actions">
+            <button id="script-export-one" class="story-secondary-button" type="button">이 스크립트 내보내기</button>
+            <button id="script-delete" class="story-delete" type="button">이 스크립트 삭제</button>
           </div>
         </form>
       </div>
@@ -109,8 +117,9 @@ export const scriptViewHtml = `
       </div>
     </section>`
 
-export type ScriptMode = 'listening' | 'reading'
-type Hooks = { onBack: (mode: ScriptMode) => void; onCountChange: (count: number) => void; awardXp: (amount: number) => void }
+export type ScriptMode = 'listening' | 'reading' | 'manage'
+export type ScriptCounts = { total: number; listening: number; reading: number }
+type Hooks = { onBack: (mode: ScriptMode) => void; onCountChange: (counts: ScriptCounts) => void; awardXp: (amount: number) => void }
 type Panel = 'list' | 'edit' | 'study' | 'read'
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
@@ -176,12 +185,15 @@ export function initScriptView(hooks: Hooks) {
     if (next !== 'read') readRun += 1
     panel = next
     for (const key of Object.keys(panels) as Panel[]) panels[key].hidden = key !== next
-    backButton.textContent = next === 'list' ? (mode === 'reading' ? '← 독해 연습' : '← 청해 연습') : '← 스크립트 목록'
+    backButton.textContent = next === 'list' ? '← 청해/독해' : '← 스크립트 목록'
     window.scrollTo({ top: 0 })
   }
   function setMessage(text: string, error = false) {
     messageEl.textContent = text
     messageEl.classList.toggle('is-error', error)
+  }
+  function notifyCounts() {
+    hooks.onCountChange({ total: scripts.length, listening: scripts.filter((item) => item.categories.includes('listening')).length, reading: scripts.filter((item) => item.categories.includes('reading')).length })
   }
   function sortedScripts() { return [...scripts].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }
   function findScript(id: string | null) { return scripts.find((item) => item.id === id) }
@@ -190,7 +202,7 @@ export function initScriptView(hooks: Hooks) {
     const index = scripts.findIndex((item) => item.id === record.id)
     if (index >= 0) scripts[index] = record
     else scripts.push(record)
-    hooks.onCountChange(scripts.length)
+    notifyCounts()
   }
 
   async function ensureLoaded() {
@@ -203,22 +215,42 @@ export function initScriptView(hooks: Hooks) {
     } catch (error) {
       loadError = error instanceof Error ? error.message : '저장된 스크립트를 불러오지 못했어요.'
     }
-    hooks.onCountChange(scripts.length)
+    notifyCounts()
   }
 
   // ---------- 관리 목록 ----------
   function renderList() {
     listEl.replaceChildren()
+    $('#script-toolbar').hidden = mode !== 'manage'
+    $('#script-list-note').hidden = mode !== 'manage'
     if (loadError) { listEl.append(el('p', 'story-empty', loadError)); return }
-    const items = sortedScripts()
-    if (!items.length) { listEl.append(el('p', 'story-empty', '저장된 스크립트가 없어요. “새 스크립트”로 첫 스크립트를 추가해 보세요.')); return }
+    const all = sortedScripts()
+    const category: ScriptCategory = mode === 'reading' ? 'reading' : 'listening'
+    const items = mode === 'manage' ? all : all.filter((item) => item.categories.includes(category))
+    if (!items.length) {
+      listEl.append(el('p', 'story-empty', mode === 'manage' ? '저장된 스크립트가 없어요. “새 스크립트”로 첫 스크립트를 추가해 보세요.' : `${mode === 'reading' ? '독해' : '청해'}로 분류된 스크립트가 없어요. “스크립트 관리”에서 등록하거나 분류를 바꿔 주세요.`))
+      return
+    }
+    if (mode === 'manage') {
+      // 관리 목록: 제목 · 난이도 · 주제 · 입력일만 간단히 보여 주고, 누르면 내용 확인·수정 화면으로 간다.
+      for (const script of items) {
+        const row = el('button', 'script-manage-row'); row.type = 'button'
+        const top = el('span', 'script-manage-top')
+        top.append(el('strong', 'script-card-title', script.title), el('span', `script-level-badge level-${script.level}`, script.level))
+        const sub = el('span', 'script-manage-sub')
+        sub.append(el('span', undefined, `주제 ${script.topic || '—'}`), el('span', undefined, `입력일 ${formatDate(script.createdAt)}`))
+        row.append(top, sub)
+        row.addEventListener('click', () => { editReturn = 'list'; openEdit(script.id) })
+        listEl.append(row)
+      }
+      return
+    }
     for (const script of items) {
       const card = el('article', 'script-card')
       const head = el('div', 'script-card-head')
       head.append(el('strong', 'script-card-title', script.title), el('span', `script-level-badge level-${script.level}`, script.level))
       const track = mode === 'reading' ? script.reading : script
-      const status = el('span', `script-status status-${track.status}`, statusLabel(script, mode) + (track.completions.length ? ` · ${track.completions.length}회` : ''))
-      head.append(status)
+      head.append(el('span', `script-status status-${track.status}`, statusLabel(script, mode) + (track.completions.length ? ` · ${track.completions.length}회` : '')))
       card.append(head)
 
       const meta = el('dl', 'script-meta')
@@ -238,19 +270,15 @@ export function initScriptView(hooks: Hooks) {
         addRow('출처', link)
       } else addRow('출처', script.sourceUrl || '—')
       if (script.topic) addRow('주제', script.topic)
-      addRow('등록일', formatDate(script.createdAt))
+      addRow('입력일', formatDate(script.createdAt))
       addRow('최근 학습일', formatDate(track.lastStudiedAt))
       addRow('문장 수', `${script.sentences.length}문장`)
       card.append(meta)
 
       const actions = el('div', 'script-card-actions')
-      const study = el('button', 'story-primary-button', '학습'); study.type = 'button'
+      const study = el('button', 'story-primary-button', mode === 'reading' ? '독해 시작' : '청해 시작'); study.type = 'button'
       study.addEventListener('click', () => (mode === 'reading' ? openRead(script.id) : openStudy(script.id)))
-      const edit = el('button', 'story-secondary-button', '수정'); edit.type = 'button'
-      edit.addEventListener('click', () => { editReturn = 'list'; openEdit(script.id) })
-      const remove = el('button', 'story-delete', '삭제'); remove.type = 'button'
-      remove.addEventListener('click', () => void removeScript(script.id))
-      actions.append(study, edit, remove)
+      actions.append(study)
       card.append(actions)
       listEl.append(card)
     }
@@ -263,23 +291,24 @@ export function initScriptView(hooks: Hooks) {
     try {
       await deleteScript(id)
       scripts = scripts.filter((item) => item.id !== id)
-      hooks.onCountChange(scripts.length)
+      notifyCounts()
       setMessage('스크립트를 삭제했어요.')
-      renderList()
+      renderList(); showPanel('list')
     } catch (error) { setMessage(error instanceof Error ? error.message : '삭제하지 못했어요.', true) }
   }
 
-  function exportBackup() {
-    if (!scripts.length) { setMessage('내보낼 스크립트가 없어요.', true); return }
-    const blob = new Blob([createBackup(sortedScripts())], { type: 'application/json' })
+  function exportBackup(only?: ScriptRecord) {
+    const list = only ? [only] : sortedScripts()
+    if (!list.length) { setMessage('내보낼 스크립트가 없어요.', true); return }
+    const blob = new Blob([createBackup(list)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const stamp = new Date()
     const link = document.createElement('a')
     link.href = url
-    link.download = `iinwha-jlpt-scripts-${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}.json`
+    link.download = `iinwha-jlpt-scripts-${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}${only ? `-${only.id}` : ''}.json`
     document.body.append(link); link.click(); link.remove()
     setTimeout(() => URL.revokeObjectURL(url), 2000)
-    setMessage(`스크립트 ${scripts.length}개를 백업 파일로 내보냈어요.`)
+    setMessage(only ? `“${only.title}” 스크립트를 파일로 내보냈어요.` : `스크립트 ${list.length}개를 백업 파일로 내보냈어요.`)
   }
 
   async function importBackup(file: File) {
@@ -294,7 +323,7 @@ export function initScriptView(hooks: Hooks) {
       const map = new Map(scripts.map((item) => [item.id, item]))
       for (const item of incoming) map.set(item.id, item)
       scripts = [...map.values()]
-      hooks.onCountChange(scripts.length)
+      notifyCounts()
       setMessage(`스크립트 ${incoming.length}개를 가져왔어요.${overlap ? ` (덮어쓴 항목 ${overlap}개)` : ''}${skipped ? ` 읽을 수 없는 항목 ${skipped}개는 건너뛰었어요.` : ''}`)
       renderList()
     } catch (error) {
@@ -309,6 +338,8 @@ export function initScriptView(hooks: Hooks) {
   const originalInput = $<HTMLTextAreaElement>('#script-original')
   const editorEl = $('#script-sentence-editor')
   const formMessage = $('#script-form-message')
+  const catListening = $<HTMLInputElement>('#script-cat-listening')
+  const catReading = $<HTMLInputElement>('#script-cat-reading')
 
   function updateCounts() {
     $('#script-original-count').textContent = `${originalInput.value.length.toLocaleString()} / ${SCRIPT_MAX_CHARS.toLocaleString()}자`
@@ -384,6 +415,9 @@ export function initScriptView(hooks: Hooks) {
     titleInput.value = script?.title ?? ''
     levelSelect.value = script?.level ?? 'N2'
     topicInput.value = script?.topic ?? ''
+    catListening.checked = script ? script.categories.includes('listening') : mode !== 'reading'
+    catReading.checked = script ? script.categories.includes('reading') : mode !== 'listening'
+    $('#script-existing-actions').hidden = !script
     urlInput.value = script?.sourceUrl ?? ''
     originalInput.value = script?.originalText ?? ''
     draft = script ? script.sentences.map((text, index) => ({ text, translation: script.translations[index] ?? '', ruby: script.rubies[index] ?? '' })) : []
@@ -398,6 +432,8 @@ export function initScriptView(hooks: Hooks) {
     formMessage.textContent = ''
     const title = titleInput.value.trim()
     if (!title) { formMessage.textContent = '제목을 입력해 주세요.'; titleInput.focus(); return }
+    const categories: ScriptCategory[] = [...(catListening.checked ? ['listening' as const] : []), ...(catReading.checked ? ['reading' as const] : [])]
+    if (!categories.length) { formMessage.textContent = '청해·독해 중 하나 이상을 선택해 주세요.'; return }
     const urlText = urlInput.value.trim()
     if (urlText && !safeUrl(urlText)) { formMessage.textContent = '출처 URL은 http:// 또는 https:// 로 시작해야 해요.'; urlInput.focus(); return }
     const original = normalizeScriptText(originalInput.value)
@@ -418,6 +454,7 @@ export function initScriptView(hooks: Hooks) {
       title,
       level: levelSelect.value as ScriptLevel,
       topic: topicInput.value.trim(),
+      categories,
       sourceUrl: urlText,
       originalText: original,
       sentences,
@@ -852,7 +889,9 @@ export function initScriptView(hooks: Hooks) {
     renderList(); showPanel('list')
   })
   $('#script-new').addEventListener('click', () => { editReturn = 'list'; openEdit(null) })
-  $('#script-export').addEventListener('click', exportBackup)
+  $('#script-export').addEventListener('click', () => exportBackup())
+  $('#script-export-one').addEventListener('click', () => { const script = findScript(editingId); if (script) exportBackup(script) })
+  $('#script-delete').addEventListener('click', () => { if (editingId) void removeScript(editingId) })
   const importFile = $<HTMLInputElement>('#script-import-file')
   $('#script-import').addEventListener('click', () => importFile.click())
   importFile.addEventListener('change', () => {
@@ -891,12 +930,15 @@ export function initScriptView(hooks: Hooks) {
 
   return {
     /** 스크립트 화면으로 들어올 때(관리 목록부터 보여 준다). 청해/독해는 같은 보관함을 쓰고 보여 주는 학습 기록만 다르다. */
-    async show(next: ScriptMode = 'listening') {
+    async show(next: ScriptMode = 'manage') {
       mode = next
-      $('#script-list-title').textContent = next === 'reading' ? '스크립트 독해' : '스크립트 학습'
-      $('#script-list-sub').textContent = next === 'reading'
-        ? '붙여 넣은 뉴스 스크립트를 문장 단위로 읽어요. 번역은 숨겨 두고, 후리가나와 음성으로 확인해요. 청해 연습과 같은 스크립트 보관함을 함께 써요.'
-        : '외부 스크립트를 붙여 넣어 저장하고, 문장마다 음성으로 들으며 연습해요. 독해 연습과 같은 스크립트 보관함을 함께 써요.'
+      const texts: Record<ScriptMode, [string, string]> = {
+        manage: ['스크립트 관리', '스크립트를 등록·수정하고, 청해/독해 분류를 정해요. 항목을 누르면 내용을 확인하고 고칠 수 있어요.'],
+        listening: ['청해 연습', '청해로 분류된 스크립트를 문장마다 음성으로 들으며 연습해요.'],
+        reading: ['독해 연습', '독해로 분류된 스크립트를 문장 단위로 읽어요. 번역은 숨겨 두고, 후리가나와 음성으로 확인해요.'],
+      }
+      $('#script-list-title').textContent = texts[next][0]
+      $('#script-list-sub').textContent = texts[next][1]
       showPanel('list')
       setMessage('')
       listEl.replaceChildren(el('p', 'story-empty', '불러오는 중…'))

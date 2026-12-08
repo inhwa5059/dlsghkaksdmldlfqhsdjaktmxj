@@ -518,3 +518,16 @@ a.menu-option:hover{border-color:#9fbea3}
 :root[data-theme="dark"] .script-read-translation.is-error{background:#3a2622;color:#f0b5ab}
 :root[data-theme="dark"] .script-read-actions button[aria-pressed="true"]{border-color:#4d8658;background:#254030;color:#a9e0b6}
 :root[data-theme="dark"] .script-translation-input{color:#b9c6bc!important}
+
+/* ── 스크립트 관리 ── */
+.script-manage-row{width:100%;display:grid;gap:5px;padding:12px 14px;border:1px solid #e2e9df;border-radius:14px;background:#fff;color:#344438;font:inherit;text-align:left;cursor:pointer}
+.script-manage-row:hover{border-color:#9fbea3}
+.script-manage-top{display:flex;align-items:center;gap:8px}.script-manage-top .script-card-title{flex:1;font-size:14px}
+.script-manage-sub{display:flex;flex-wrap:wrap;gap:4px 14px;color:#7d877a;font-size:11px}
+.script-categories{margin:0;padding:0;border:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px}
+.script-categories legend{padding:0;margin-bottom:6px;color:#64705f;font-size:12px;font-weight:600}
+.script-existing-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:12px;border-top:1px solid #e8ede5}
+.script-existing-actions .story-secondary-button{min-height:38px}
+.script-existing-actions .story-delete{min-height:38px}
+:root[data-theme="dark"] .script-manage-row{border-color:#344239;background:#1b251f;color:#e2e9e3}
+:root[data-theme="dark"] .script-existing-actions{border-top-color:#344239}
