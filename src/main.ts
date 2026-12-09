@@ -168,8 +168,8 @@ root.innerHTML = `
           </div>
         </section>
         <section id="exam-panel" class="menu-panel" hidden>
-          <h2>종합 테스트</h2><p class="subtitle">9가지 퀴즈 유형이 섞여 ${EXAM_QUESTIONS}문제가 나와요. 제한 시간은 ${EXAM_MINUTES}분, 하루 최대 ${EXAM_DAILY_LIMIT}번까지 응시할 수 있어요.</p>
-          <ul class="exam-rules"><li>시작하면 중간에 나갈 수 없고, 나가면 그 자리에서 시험이 종료돼요.</li><li>정답은 시험이 끝난 뒤에 알려 드려요.</li><li>80점 이상이면 점수 × 5 만큼 경험치를 받아요.</li></ul>
+          <h2>종합 테스트</h2><p class="subtitle">9가지 퀴즈 유형에서 총 ${EXAM_QUESTIONS}문제가 나와요. 제한 시간은 ${EXAM_MINUTES}분, 하루 최대 ${EXAM_DAILY_LIMIT}번까지 응시할 수 있어요.</p>
+          <ul class="exam-rules"><li>유형은 퀴즈 메뉴 순서대로 묶여서 나오고, 유형별로 3문제씩, 듣기 퀴즈·문맥 구성·어순 배열은 1문제씩 더 나와요. (3문제 × 6유형 + 4문제 × 3유형)</li><li>시작하면 중간에 나갈 수 없고, 나가면 그 자리에서 시험이 종료돼요.</li><li>정답은 시험이 끝난 뒤에 알려 드려요.</li><li>80점 이상이면 점수 × 3 만큼 경험치를 받아요.</li></ul>
           <p id="exam-attempts" class="exam-attempts"></p>
           <button id="exam-start" class="primary-button" type="button">시험 시작</button>
           <h3 class="exam-heading">점수 향상 그래프</h3><div id="exam-chart" class="exam-chart"></div>
@@ -794,7 +794,7 @@ const EXAM_STREAK_ACHIEVEMENTS = [1, 3, 5]
 const EXAM_TOTAL_ACHIEVEMENTS = [5, 10, 20]
 const EXAM_PASS_SCORE = 90
 const EXAM_XP_MIN_SCORE = 80
-const EXAM_XP_PER_POINT = 5
+const EXAM_XP_PER_POINT = 3
 
 /** 종합 테스트 기록에서 현재 연속 90점 이상 횟수와 누적 90점 이상 횟수를 센다. */
 function examStats() {
@@ -2239,7 +2239,8 @@ document.querySelectorAll<HTMLButtonElement>('[data-mark]').forEach((button) => 
 $('#listen-again').addEventListener('click', speakQuizQuestion)
 
 // ---------- 종합 테스트 ----------
-const EXAM_ALL_MODES: QuizMode[] = QUIZ_MODES
+// 퀴즈 메뉴 타일과 같은 순서로 출제한다
+const EXAM_ALL_MODES: QuizMode[] = ['meaning', 'word', 'listening', 'kanjiReading', 'kanjiWriting', 'context', 'pattern1', 'pattern2', 'order']
 
 function examAttemptsLeft() { return Math.max(0, EXAM_DAILY_LIMIT - (examStore.attempts[localDateKey()] ?? 0)) }
 
@@ -2274,33 +2275,34 @@ function updateExamTimer() {
   if (remaining <= 0 && examRunning) finishExam('timeout')
 }
 
-/** 30문제를 9가지 유형에서 무작위로 섞어 만든다. 출제할 수 없는 유형은 건너뛰고 다른 유형으로 채운다. */
+/** 유형별 출제 수: 기본 3문제, 듣기·문맥 구성·어순 배열은 1문제씩 더(총 30문제). */
+const EXAM_QUOTA: Record<QuizMode, number> = { meaning: 3, word: 3, listening: 4, kanjiReading: 3, kanjiWriting: 3, context: 4, pattern1: 3, pattern2: 3, order: 4 }
+
+/** 유형별 정해진 수만큼 뽑아 섞는다. 어떤 유형을 만들 수 없으면 만들 수 있는 유형에서 모자란 만큼 더 뽑는다. */
 async function makeExamQuestions(): Promise<Question[]> {
   const eligible = EXAM_ALL_MODES.filter((mode) => (mode === 'order' ? orderSentences().length >= 10 : quizPool(mode).length >= 10))
   const made: Question[] = []
-  let orderAvailable = eligible.includes('order')
-  for (let round = 0; round < 4 && made.length < EXAM_QUESTIONS; round++) {
-    const usable = eligible.filter((mode) => mode !== 'order' || orderAvailable)
-    if (!usable.length) break
-    const need = EXAM_QUESTIONS - made.length
-    const counts = new Map<QuizMode, number>()
-    for (let index = 0; index < need; index++) { const mode = usable[Math.floor(Math.random() * usable.length)]; counts.set(mode, (counts.get(mode) ?? 0) + 1) }
-    for (const [mode, count] of counts) {
-      let list: Question[] = []
-      if (mode === 'order') {
-        try { list = await makeOrderQuestions(count) } catch { orderAvailable = false }
-      } else list = makeQuestions(mode, count)
-      for (const question of list) made.push({ ...question, mode })
-    }
+  const build = async (mode: QuizMode, count: number) => {
+    let list: Question[] = []
+    try { list = mode === 'order' ? await makeOrderQuestions(count) : makeQuestions(mode, count) } catch { list = [] }
+    for (const question of list) made.push({ ...question, mode })
+    return list.length
   }
-  return shuffled(made).slice(0, EXAM_QUESTIONS)
+  const working: QuizMode[] = []
+  for (const mode of eligible) { if ((await build(mode, EXAM_QUOTA[mode])) > 0) working.push(mode) }
+  for (let round = 0; round < 6 && made.length < EXAM_QUESTIONS && working.length; round++) {
+    await build(working[round % working.length], EXAM_QUESTIONS - made.length)
+  }
+  // 유형 순서대로 묶어서 내고, 같은 유형 안에서만 무작위
+  const order = new Map(EXAM_ALL_MODES.map((mode, index) => [mode, index]))
+  return made.sort((a, b) => (order.get(a.mode!) ?? 0) - (order.get(b.mode!) ?? 0)).slice(0, EXAM_QUESTIONS)
 }
 
 let examStarting = false
 async function startExam() {
   if (examStarting || examRunning) return
   if (examAttemptsLeft() <= 0) { $('#exam-attempts').textContent = `오늘은 ${EXAM_DAILY_LIMIT}번 모두 응시했어요. 내일 다시 도전해 주세요.`; return }
-  if (!window.confirm(`종합 테스트를 시작할까요?\n\n· ${EXAM_QUESTIONS}문제, 제한 시간 ${EXAM_MINUTES}분\n· 시작하면 나갈 수 없고, 나가면 바로 종료돼요\n· 오늘 응시 횟수 1회가 사용돼요 (남은 횟수 ${examAttemptsLeft()}회)`)) return
+  if (!window.confirm(`종합 테스트를 시작할까요?\n\n· ${EXAM_QUESTIONS}문제 (유형별 3문제, 듣기·문맥 구성·어순 배열은 4문제), 제한 시간 ${EXAM_MINUTES}분\n· 80점 이상이면 점수 × 3 경험치\n· 시작하면 나갈 수 없고, 나가면 바로 종료돼요\n· 오늘 응시 횟수 1회가 사용돼요 (남은 횟수 ${examAttemptsLeft()}회)`)) return
   examStarting = true
   const button = $('#exam-start') as HTMLButtonElement
   button.disabled = true; $('#exam-attempts').textContent = '문제를 준비하는 중이에요…'
