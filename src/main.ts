@@ -118,7 +118,7 @@ root.innerHTML = `
     <dialog id="level-dialog" class="level-dialog" aria-labelledby="level-dialog-title"><button id="level-dialog-close" class="dialog-close" type="button" aria-label="닫기">×</button><img class="level-dialog-avatar" src="${import.meta.env.BASE_URL}img/level/1.png" alt="" /><h2 id="level-dialog-title">레벨 1 · 이세계의 길 잃은 자</h2><p id="level-dialog-total" class="level-total-xp">누적 경험치 0 XP</p><div class="level-xp-track dialog-xp-track" role="progressbar" aria-label="다음 레벨까지 경험치"><span id="level-dialog-fill"></span></div><p id="level-dialog-progress" class="level-progress-copy">다음 레벨까지 50 XP</p><section class="xp-guide"><h3>경험치 획득 방법</h3><p>출석하기 <b>+5 XP</b></p><p>단어 ${WORD_GOAL}개 학습하기 <b>+${GOAL_XP} XP</b></p><p>퀴즈 ${QUIZ_GOAL}문제 풀기 <b>+${GOAL_XP} XP</b></p><p>문형 ${PATTERN_GOAL}개 학습하기 <b>+${PATTERN_XP} XP</b></p><p>라디오 10분 청취 <b>+${RADIO_XP} XP</b></p><p>퀴즈 정답 <b>+1 XP</b> · 오답 <b>-1 XP</b></p><p>S 등급 보너스 <b>퀴즈 XP +100%</b></p><p>A 등급 보너스 <b>퀴즈 XP +50%</b></p><p>문맥구성 고난이도 <b>XP ±2배</b></p></section></dialog>
     <section id="home" class="home-view">
       <div id="jlpt-dday" class="dday-top" aria-label="JLPT 시험까지 남은 날"></div>
-      <section id="daily-goal" class="daily-goal" aria-label="오늘의 학습 목표"><div class="goal-heading"><h2>오늘의 학습 목표</h2><span id="goal-count">0 / ${WORD_GOAL}개</span></div><div id="goal-track" class="goal-track" role="progressbar" aria-label="오늘 학습한 단어" aria-valuemin="0" aria-valuemax="${WORD_GOAL}" aria-valuenow="0"><span id="goal-fill"></span></div><p id="goal-caption">오늘의 단어를 학습해 목표를 채워 보세요.</p><div id="daily-missions" class="daily-missions" aria-label="오늘의 미션"></div></section>
+      <section id="daily-goal" class="daily-goal" aria-label="오늘의 학습 목표"><div class="goal-heading"><h2>오늘의 학습 목표</h2></div><div id="daily-missions" class="daily-missions" aria-label="오늘의 미션"></div></section>
       <div id="home-menu">
         <div class="home-tiles" aria-label="학습 메뉴">
           <button id="tile-today" class="home-tile tile-today" type="button"><span class="tile-icon">📖</span><span class="tile-title">단어 학습</span><small id="today-tile-copy">학습 범위의 단어</small></button>
@@ -962,10 +962,6 @@ function renderDailyGoal() {
   const today = getDailySession()
   const completed = learnedCount(today)
   const count = Math.min(WORD_GOAL, completed)
-  $('#goal-count').textContent = `${count} / ${WORD_GOAL}개`
-  $('#goal-fill').style.width = `${count / WORD_GOAL * 100}%`
-  $('#goal-track').setAttribute('aria-valuenow', String(count))
-  $('#goal-caption').textContent = count >= WORD_GOAL ? '오늘의 학습 목표를 달성했어요! 멋져요.' : `오늘 ${WORD_GOAL - count}개를 학습하면 목표를 달성해요.`
   if (count >= WORD_GOAL) claimDailyMission('wordMissionDays', GOAL_XP)
   renderDailyMissions(count)
 }
@@ -974,18 +970,28 @@ function renderDailyMissions(learnedWords: number) {
   const today = localDateKey()
   const learnedPatterns = patternLearnedCount(getDailySession())
   const done = [gameState.attendanceDays.includes(today), gameState.wordMissionDays.includes(today), gameState.quizMissionDays.includes(today), gameState.patternMissionDays.includes(today)]
-  const missions = [
-    { title: '출석하기', detail: '앱 방문', complete: done[0], progress: done[0] ? '완료' : '방문하면 완료' },
-    { title: `단어 ${WORD_GOAL}개 학습하기`, detail: '오늘 학습', complete: done[1], progress: `${Math.min(WORD_GOAL, learnedWords)} / ${WORD_GOAL}` },
-    { title: `퀴즈 ${QUIZ_GOAL}개 풀기`, detail: '오늘 푼 문제', complete: done[2], progress: `${Math.min(QUIZ_GOAL, gameState.quizAnswersByDay[today] ?? 0)} / ${QUIZ_GOAL}` },
-    { title: `문형 ${PATTERN_GOAL}개 학습하기`, detail: '오늘 학습', complete: done[3], progress: `${Math.min(PATTERN_GOAL, learnedPatterns)} / ${PATTERN_GOAL}` },
+  const word = Math.min(WORD_GOAL, learnedWords)
+  const quiz = Math.min(QUIZ_GOAL, gameState.quizAnswersByDay[today] ?? 0)
+  const pattern = Math.min(PATTERN_GOAL, learnedPatterns)
+  const missions: Array<{ title: string; complete: boolean; value: number; goal: number; unit: string }> = [
+    { title: '단어 학습', complete: done[1], value: word, goal: WORD_GOAL, unit: '개' },
+    { title: '퀴즈', complete: done[2], value: quiz, goal: QUIZ_GOAL, unit: '문제' },
+    { title: '문형 학습', complete: done[3], value: pattern, goal: PATTERN_GOAL, unit: '개' },
   ]
-  $('#daily-missions').replaceChildren(...missions.map((mission) => {
-    const row = document.createElement('div'); row.className = `daily-mission${mission.complete ? ' is-complete' : ''}`
+  const attendance = document.createElement('div'); attendance.className = `daily-mission${done[0] ? ' is-complete' : ''}`
+  const attendanceMark = document.createElement('span'); attendanceMark.className = 'mission-indicator'; attendanceMark.textContent = done[0] ? '✓' : '○'
+  const attendanceTitle = document.createElement('strong'); attendanceTitle.textContent = '출석하기'
+  const attendanceState = document.createElement('small'); attendanceState.textContent = done[0] ? '완료' : '방문하면 완료'
+  attendance.append(attendanceMark, attendanceTitle, attendanceState)
+  $('#daily-missions').replaceChildren(attendance, ...missions.map((mission) => {
+    const row = document.createElement('div'); row.className = `daily-mission goal-mission${mission.complete ? ' is-complete' : ''}`
     const indicator = document.createElement('span'); indicator.className = 'mission-indicator'; indicator.textContent = mission.complete ? '✓' : '○'
     const title = document.createElement('strong'); title.textContent = mission.title
-    const progress = document.createElement('small'); progress.textContent = mission.progress
-    row.append(indicator, title, progress); return row
+    const progress = document.createElement('small'); progress.textContent = `${mission.value} / ${mission.goal}${mission.unit}`
+    const track = document.createElement('div'); track.className = 'mission-track'; track.setAttribute('role', 'progressbar'); track.setAttribute('aria-label', `${mission.title} 진행`)
+    track.setAttribute('aria-valuemin', '0'); track.setAttribute('aria-valuemax', String(mission.goal)); track.setAttribute('aria-valuenow', String(mission.value))
+    const fill = document.createElement('span'); fill.style.width = `${mission.value / mission.goal * 100}%`; track.append(fill)
+    row.append(indicator, title, progress, track); return row
   }))
 }
 

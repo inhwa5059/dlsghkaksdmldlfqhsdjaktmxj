@@ -641,3 +641,11 @@ a.menu-option:hover{border-color:#9fbea3}
 .backup-last{margin:0 0 10px;color:#344438;font-weight:700;font-size:13px}
 .backup-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .tile-stats .tile-icon{background:#f3ead6;color:#8a6a2a}
+.daily-missions{margin-top:10px;padding-top:0;border-top:0;gap:10px}
+.daily-mission strong{font-size:14px;font-weight:700}
+.daily-mission small{font-size:12px}
+.goal-mission{row-gap:6px;align-items:center}
+.mission-track{grid-column:2 / -1;height:9px;overflow:hidden;border-radius:99px;background:#e8eee5}
+.mission-track span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#8bbd8f,#4f8a5b);transition:width .35s ease}
+.goal-mission.is-complete .mission-track span{background:#3e8050}
+:root[data-theme="dark"] .mission-track{background:#2a362e}
