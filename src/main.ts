@@ -7,6 +7,7 @@ import { initScriptView, scriptViewHtml } from './scripts/script-view'
 import { loadAsyncTokenizer } from './scripts/furigana'
 import { cleanSentence, makeOrderPuzzle, splitBunsetsu } from './quiz-order'
 import type { OrderPuzzle } from './quiz-order'
+import { LAST_BACKUP_KEY, createFullBackup, parseFullBackup, restoreFullBackup } from './backup'
 import { EXAM_DAILY_LIMIT, EXAM_KEY, EXAM_MINUTES, EXAM_QUESTIONS, buildExamChart, emptyExamStore, formatExamDate, loadExamStore, saveExamStore } from './exam'
 import type { ExamStore } from './exam'
 
@@ -252,6 +253,7 @@ ${scriptViewHtml}
         <label class="setting-row"><span><strong>문형 퀴즈 2</strong></span><select data-quiz-count="pattern2" aria-label="문형 퀴즈 2 문제 수"></select></label>
         <label class="setting-row"><span><strong>어순 배열</strong></span><select data-quiz-count="order" aria-label="어순 배열 문제 수"></select></label>
       </section>
+      <section class="settings-group backup-group"><h2>백업 · 복원</h2><p class="subtitle">학습 기록, 별점, 설정, 경험치·업적, 종합 테스트 점수, 스크립트까지 한 파일로 저장해요. 홈 화면 앱을 지우거나 기기를 바꾸기 전에 꼭 백업해 두세요.</p><p id="backup-last" class="backup-last"></p><div class="backup-actions"><button id="backup-export" class="story-primary-button" type="button">전체 백업 저장</button><button id="backup-import" class="story-secondary-button" type="button">백업 불러오기</button><input id="backup-file" type="file" accept="application/json,.json" hidden></div><p id="backup-status" class="subtitle" role="status"></p></section>
       <section class="settings-group reset-group"><h2>학습 데이터 초기화</h2><p class="subtitle">초기화한 기록은 복구할 수 없어요.</p><button class="reset-button" data-reset="marks" type="button">단어 학습 데이터 초기화</button><button class="reset-button" data-reset="daily" type="button">오늘의 단어 학습 초기화</button><button class="reset-button" data-reset="quiz" type="button">퀴즈 이력 초기화</button><button class="reset-button reset-all" data-reset="all" type="button">전체 데이터 초기화</button></section>
     </section>
     <section id="study" class="study-view" hidden>
@@ -2110,6 +2112,41 @@ $('#quiz-summary-toggle').addEventListener('click', () => {
   const panel = $('#quiz-history'); panel.hidden = !panel.hidden
   $('#quiz-summary-toggle').setAttribute('aria-expanded', String(!panel.hidden))
 })
+function renderBackupInfo() {
+  let last = ''
+  try { last = localStorage.getItem(LAST_BACKUP_KEY) ?? '' } catch { /* ignore */ }
+  $('#backup-last').textContent = last ? `마지막 백업: ${formatExamDate(last)}` : '아직 백업한 적이 없어요.'
+}
+$('#backup-export').addEventListener('click', async () => {
+  const status = $('#backup-status')
+  try {
+    const blob = new Blob([await createFullBackup()], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a'); const now = new Date(); const pad = (n: number) => String(n).padStart(2, '0')
+    link.href = url; link.download = `iinwha-jlpt-backup-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.json`
+    document.body.append(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 10000)
+    try { localStorage.setItem(LAST_BACKUP_KEY, now.toISOString()) } catch { /* ignore */ }
+    status.textContent = '백업 파일을 저장했어요. 파일 앱이나 클라우드에 잘 보관해 주세요.'; renderBackupInfo()
+  } catch { status.textContent = '백업 파일을 만들지 못했어요. 다시 시도해 주세요.' }
+})
+$('#backup-import').addEventListener('click', () => ($('#backup-file') as HTMLInputElement).click())
+$('#backup-file').addEventListener('change', async (event) => {
+  const input = event.currentTarget as HTMLInputElement
+  const file = input.files?.[0]; input.value = ''
+  if (!file) return
+  const status = $('#backup-status')
+  try {
+    const parsed = parseFullBackup(await file.text())
+    const when = parsed.exportedAt ? formatExamDate(parsed.exportedAt) : '날짜 알 수 없음'
+    if (!window.confirm(`백업(${when})으로 복원할까요?\n\n지금 기기의 학습 기록과 스크립트가 모두 이 백업 내용으로 바뀌어요.${parsed.skipped ? `\n(읽을 수 없는 스크립트 ${parsed.skipped}개는 제외돼요)` : ''}`)) return
+    status.textContent = '복원하는 중이에요…'
+    await restoreFullBackup(parsed)
+    status.textContent = '복원했어요. 앱을 다시 불러옵니다.'
+    window.setTimeout(() => window.location.reload(), 600)
+  } catch (error) { status.textContent = error instanceof Error && error.message ? error.message : '백업 파일을 읽지 못했어요.' }
+})
+renderBackupInfo()
+
 document.querySelectorAll<HTMLButtonElement>('[data-reset]').forEach((button) => button.addEventListener('click', () => resetLearningData(button.dataset.reset as 'marks' | 'daily' | 'quiz' | 'all')))
 $('#tile-today').addEventListener('click', () => startStudy('today'))
 $('#tile-pattern').addEventListener('click', () => startStudy('pattern'))

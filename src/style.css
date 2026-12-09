@@ -638,3 +638,5 @@ a.menu-option:hover{border-color:#9fbea3}
 :root[data-theme="dark"] .exam-timer{background:#222d26;color:#b8d4bd}:root[data-theme="dark"] .exam-timer.is-urgent{background:#3a2622;color:#f0b5ab}
 :root[data-theme="dark"] .exam-attempts,:root[data-theme="dark"] .exam-record-row strong{color:#b8d4bd}
 .tile-exam .tile-icon{background:#e8eef9;color:#3d5f94}
+.backup-last{margin:0 0 10px;color:#344438;font-weight:700;font-size:13px}
+.backup-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
