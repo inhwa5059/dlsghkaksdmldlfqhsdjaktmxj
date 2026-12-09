@@ -128,11 +128,12 @@ root.innerHTML = `
           <button id="tile-review" class="home-tile tile-review" type="button"><span class="tile-icon">↻</span><span class="tile-title">복습 세션</span><small id="review-tile-copy">복습할 단어 불러오는 중</small></button>
           <button id="tile-jpop" class="home-tile tile-jpop" type="button"><span class="tile-icon">♫</span><span class="tile-title">JPOP</span><small>가사 읽기</small></button>
           <button id="tile-listening" class="home-tile tile-listening" type="button"><span class="tile-icon">🎧</span><span class="tile-title">청해/독해</span><small id="listening-tile-copy">뉴스 · 라디오 · 스크립트</small></button>
+          <button id="tile-stats" class="home-tile tile-stats" type="button"><span class="tile-icon">📊</span><span class="tile-title">학습 통계</span><small>이번 주 기록 · 달력 · 최근 퀴즈</small></button>
         </div>
       </div>
-      <section id="learning-dashboard" class="learning-dashboard"><div class="dashboard-heading"><h2>이번 주 학습 기록</h2><button id="learned-summary-toggle" type="button" aria-expanded="false">학습한 단어 <strong id="learned-total">0개</strong>⌄</button></div><div id="weekly-chart" class="weekly-chart" aria-label="이번 주 요일별 학습 단어 수"></div><section id="daily-history" class="history-panel" hidden><div id="daily-history-list" class="history-list"></div></section><div class="dashboard-heading month-heading"><h2>이번 달 학습 기록</h2><span id="month-total" class="month-total"></span></div><div class="calendar-month-nav"><button id="calendar-prev" type="button" aria-label="이전 달">‹</button><h3 id="calendar-title"></h3><button id="calendar-next" type="button" aria-label="다음 달">›</button></div><div class="calendar-weekdays" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div id="daily-calendar-grid" class="daily-calendar-grid" aria-label="날짜별 학습한 단어 수"></div><div class="dashboard-heading recent-heading"><h2>최근 퀴즈</h2><button id="quiz-summary-toggle" type="button" aria-expanded="false">전체 기록⌄</button></div><div id="dashboard-recent-quizzes" class="dashboard-recent-quizzes"></div><section id="quiz-history" class="history-panel" hidden><div id="recent-quiz-history" class="history-list"></div></section></section>
       <div id="home-subview" hidden>
         <button id="subview-back" class="back-button" type="button">← 메인 메뉴</button>
+  <section id="learning-dashboard" class="learning-dashboard"><div class="dashboard-heading"><h2>이번 주 학습 기록</h2><button id="learned-summary-toggle" type="button" aria-expanded="false">학습한 단어 <strong id="learned-total">0개</strong>⌄</button></div><div id="weekly-chart" class="weekly-chart" aria-label="이번 주 요일별 학습 단어 수"></div><section id="daily-history" class="history-panel" hidden><div id="daily-history-list" class="history-list"></div></section><div class="dashboard-heading month-heading"><h2>이번 달 학습 기록</h2><span id="month-total" class="month-total"></span></div><div class="calendar-month-nav"><button id="calendar-prev" type="button" aria-label="이전 달">‹</button><h3 id="calendar-title"></h3><button id="calendar-next" type="button" aria-label="다음 달">›</button></div><div class="calendar-weekdays" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div id="daily-calendar-grid" class="daily-calendar-grid" aria-label="날짜별 학습한 단어 수"></div><div class="dashboard-heading recent-heading"><h2>최근 퀴즈</h2><button id="quiz-summary-toggle" type="button" aria-expanded="false">전체 기록⌄</button></div><div id="dashboard-recent-quizzes" class="dashboard-recent-quizzes"></div><section id="quiz-history" class="history-panel" hidden><div id="recent-quiz-history" class="history-list"></div></section></section>
         <section id="quiz-modes" class="menu-panel" hidden>
           <h2>퀴즈 종류를 골라주세요</h2>
           <div class="menu-options">
@@ -1346,11 +1347,11 @@ function renderMonthlyCalendar() {
   dailyCalendarGrid.replaceChildren(...blanks, ...cells)
 }
 
-function showHomeSubview(view: 'quiz' | 'review' | 'listening' | 'exam') {
+function showHomeSubview(view: 'quiz' | 'review' | 'listening' | 'exam' | 'stats') {
   homeMenu.hidden = true
   homeGoal.hidden = true
   jlptDday.hidden = true
-  learningDashboard.hidden = true
+  learningDashboard.hidden = view !== 'stats'
   homeSubview.hidden = false
   quizModes.hidden = view !== 'quiz'
   reviewModes.hidden = view !== 'review'
@@ -2058,7 +2059,7 @@ function showListeningMenu() { goHome(); showHomeSubview('listening') }
 function goHome() {
   home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; achievementsView.hidden = true; scripts.stop()
   homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true; listeningModes.hidden = true; examPanel.hidden = true
-  homeGoal.hidden = false; jlptDday.hidden = false; learningDashboard.hidden = false
+  homeGoal.hidden = false; jlptDday.hidden = false; learningDashboard.hidden = true
   setActiveNav('nav-home')
   const now = new Date(); calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1)
   updateMenuCounts()
@@ -2154,6 +2155,7 @@ $('#calendar-prev').addEventListener('click', () => { calendarMonth = new Date(c
 $('#calendar-next').addEventListener('click', () => { calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1); renderMonthlyCalendar() })
 $('#tile-quiz').addEventListener('click', () => showHomeSubview('quiz'))
 $('#tile-exam').addEventListener('click', () => showHomeSubview('exam'))
+$('#tile-stats').addEventListener('click', () => showHomeSubview('stats'))
 $('#exam-start').addEventListener('click', () => { void startExam() })
 $('#tile-review').addEventListener('click', () => showHomeSubview('review'))
 $('#subview-back').addEventListener('click', goHome)

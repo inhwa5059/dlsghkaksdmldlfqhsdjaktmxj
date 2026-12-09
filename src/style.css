@@ -640,3 +640,4 @@ a.menu-option:hover{border-color:#9fbea3}
 .tile-exam .tile-icon{background:#e8eef9;color:#3d5f94}
 .backup-last{margin:0 0 10px;color:#344438;font-weight:700;font-size:13px}
 .backup-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile-stats .tile-icon{background:#f3ead6;color:#8a6a2a}
