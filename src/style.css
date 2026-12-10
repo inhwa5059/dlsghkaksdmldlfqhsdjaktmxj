@@ -649,3 +649,13 @@ a.menu-option:hover{border-color:#9fbea3}
 .mission-track span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#8bbd8f,#4f8a5b);transition:width .35s ease}
 .goal-mission.is-complete .mission-track span{background:#3e8050}
 :root[data-theme="dark"] .mission-track{background:#2a362e}
+
+.script-read-overview { margin: 10px 0 14px; }
+.script-read-fulltext { margin: 0 0 14px; padding: 14px; border: 1px solid #e2e8de; border-radius: 14px; background: #fff; font-size: var(--reading-font-size, 17px); line-height: 2.1; white-space: pre-wrap; overflow-wrap: anywhere; }
+.script-read-overview .story-primary-button { width: 100%; }
+:root[data-theme="dark"] .script-read-fulltext { background: #1b251f; border-color: #344239; }
+.script-rating { margin: 12px 0 4px; text-align: center; color: var(--muted, #768174); font-size: 13px; }
+.script-rating-stars { display: flex; justify-content: center; margin-top: 4px; }
+.script-list-stars { color: #e0a418; font-size: 13px; letter-spacing: 1px; white-space: nowrap; }
+.script-original-heading { margin: 14px 0 6px; font-size: 14px; }
+.script-original-translation { margin: 0 0 10px; line-height: 1.7; white-space: pre-wrap; }
