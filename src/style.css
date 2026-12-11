@@ -667,3 +667,70 @@ a.menu-option:hover{border-color:#9fbea3}
 #quiz-modes .menu-option strong{font-size:12px;line-height:1.25;word-break:keep-all}
 #quiz-modes .menu-option small{font-size:10px;line-height:1.3;word-break:keep-all}
 @media(max-width:520px){#quiz-modes{padding:12px}#quiz-modes .menu-options{gap:6px}}
+
+/* ---- 네모네모로직 (WordMaster에서 가져옴) ---- */
+.nono-grid, .nono-grid * { touch-action: none; }
+.puzzle-view { --green-dark: #28543d; }
+.menu-option-empty { border-style: dashed; background: transparent; }
+/* 네모네모로직 */
+.puzzle-menu h2 { margin: 6px 0 14px; color: var(--ink); font-size: 24px; }
+.puzzle-levels { display: grid; gap: 10px; }
+.puzzle-level-button { padding: 18px 20px; display: flex; align-items: center; justify-content: space-between; border: 1px solid #d6e3d6; border-radius: 16px; background: #fff; color: var(--green-dark); cursor: pointer; box-shadow: 0 5px 14px rgba(47,67,46,.04); }
+.puzzle-level-button strong { font-size: 20px; }
+.puzzle-level-button small { color: var(--muted); font-size: 16px; font-variant-numeric: tabular-nums; }
+.puzzle-level-button:hover { border-color: #9dbda2; background: #f6faf4; }
+.puzzle-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; color: var(--ink); font-size: 15px; }
+.puzzle-modes { display: flex; gap: 6px; }
+.puzzle-mode, .puzzle-actions button { padding: 8px 12px; border: 1px solid #d6e3d6; border-radius: 10px; background: #fff; color: var(--green-dark); font-size: 13px; font-weight: 600; cursor: pointer; }
+.puzzle-mode.is-active { border-color: var(--green); background: var(--green); color: #fff; }
+.nono-wrap { overflow-x: auto; padding-bottom: 4px; }
+.nono-grid { display: grid; width: max-content; margin: 0 auto; grid-template-columns: var(--clue-w) repeat(var(--n), var(--cell)); grid-template-rows: var(--clue-h) repeat(var(--n), var(--cell)); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.nono-col-clue, .nono-row-clue { display: flex; align-items: center; color: #3f5646; font-size: var(--clue-font); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.nono-col-clue { flex-direction: column; justify-content: flex-end; padding-bottom: 4px; }
+.nono-row-clue { justify-content: flex-end; gap: 4px; padding-right: 6px; }
+.nono-col-clue.is-done, .nono-row-clue.is-done { color: #b6beb4; }
+.nono-cell { width: var(--cell); height: var(--cell); display: grid; place-items: center; border-right: 1px solid #cdd7ca; border-bottom: 1px solid #cdd7ca; background: #fff; color: #9aa497; font-size: calc(var(--cell) * .62); line-height: 1; cursor: pointer; }
+.nono-cell.edge-l { border-left: 1px solid #cdd7ca; }
+.nono-cell.edge-t { border-top: 1px solid #cdd7ca; }
+.nono-cell.sep-r { border-bottom: 2px solid #7f9984; }
+.nono-cell.sep-c { border-right: 2px solid #7f9984; }
+.nono-cell.is-filled { background: var(--green); }
+.nono-cell.is-marked::before { content: '×'; }
+.nono-grid.is-solved .nono-cell.is-marked::before { content: ''; }
+.nono-grid.is-solved .nono-cell.is-filled { background: #d99a38; }
+.puzzle-status { min-height: 22px; margin: 8px 0; color: var(--muted); font-size: 14px; text-align: center; }
+.puzzle-status.is-solved { color: #b77d29; font-weight: 700; }
+.puzzle-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+:root[data-theme="dark"] .puzzle-level-button, :root[data-theme="dark"] .puzzle-mode, :root[data-theme="dark"] .puzzle-actions button { border-color: #344239; background: #202b24; color: #e2e9e3; }
+:root[data-theme="dark"] .puzzle-mode.is-active { border-color: var(--green); background: var(--green); color: #111813; }
+:root[data-theme="dark"] .nono-col-clue, :root[data-theme="dark"] .nono-row-clue { color: #cfd9d1; }
+:root[data-theme="dark"] .nono-col-clue.is-done, :root[data-theme="dark"] .nono-row-clue.is-done { color: #5f6d63; }
+:root[data-theme="dark"] .nono-cell { border-color: #344239; background: #202b24; color: #8a978d; }
+:root[data-theme="dark"] .nono-cell.sep-r { border-bottom-color: #6b8472; }
+:root[data-theme="dark"] .nono-cell.sep-c { border-right-color: #6b8472; }
+:root[data-theme="dark"] .nono-cell.is-filled { background: var(--green); }
+:root[data-theme="dark"] .puzzle-menu h2, :root[data-theme="dark"] .puzzle-toolbar { color: #e2e9e3; }
+
+
+/* ---- 네모네모로직 타이머 · 랭킹 ---- */
+.puzzle-timer { padding: 4px 10px; border-radius: 999px; background: #eef3ea; color: var(--green-dark); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.puzzle-ranking-open { width: 100%; min-height: 46px; margin-top: 14px; border: 1px solid #d5ded1; border-radius: 13px; background: #fff; color: #56705b; font-size: 14px; font-weight: 700; cursor: pointer; }
+.puzzle-ranking h2 { margin: 6px 0 12px; font-size: 20px; }
+.puzzle-rank-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px; }
+.puzzle-rank-tabs button { min-height: 42px; border: 1.5px solid #dce4d9; border-radius: 12px; background: #fff; color: #7a847a; font-weight: 700; cursor: pointer; }
+.puzzle-rank-tabs button.is-active { border-color: #5f9467; background: #e4f1e1; color: #2c5a37; }
+.puzzle-rank-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.puzzle-rank-list li { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #e3e9df; border-radius: 12px; background: rgba(255,255,255,.8); }
+.puzzle-rank-list li:nth-child(-n+3) .rank-n { background: #f6e3b0; color: #7a5a12; }
+.puzzle-rank-list .rank-n { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: #edf1e9; color: var(--green); font-size: 13px; font-weight: 800; }
+.puzzle-rank-list .rank-time { font-size: 17px; font-variant-numeric: tabular-nums; }
+.puzzle-rank-list .rank-date { color: #81867d; font-size: 12px; }
+.puzzle-rank-list .rank-empty { display: block; color: #81867d; text-align: center; }
+:root[data-theme="dark"] .puzzle-timer { background: #24362a; color: #cfe6d3; }
+:root[data-theme="dark"] .puzzle-ranking-open,:root[data-theme="dark"] .puzzle-rank-tabs button,:root[data-theme="dark"] .puzzle-rank-list li { border-color: #344239; background: #202b24; color: #cdd7cf; }
+:root[data-theme="dark"] .puzzle-rank-tabs button.is-active { border-color: #5f9467; background: #2a3f2f; color: #d8eadb; }
+
+
+/* 퍼즐 툴바: 좁은 화면에서 글자가 세로로 꺾이지 않게 줄 단위로 넘긴다. */
+.puzzle-toolbar { flex-wrap: wrap; row-gap: 6px; }
+.puzzle-toolbar strong, .puzzle-mode, .puzzle-timer { white-space: nowrap; }

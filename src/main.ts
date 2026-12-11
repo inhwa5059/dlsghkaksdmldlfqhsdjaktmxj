@@ -146,7 +146,48 @@ root.innerHTML = `
             <button id="quiz-pattern1" class="menu-option" type="button"><span>文→가</span><strong>문형 퀴즈 1</strong><small id="quiz-pattern1-count">20문제 · 문형의 뜻 찾기</small></button>
             <button id="quiz-pattern2" class="menu-option" type="button"><span>▢</span><strong>문형 퀴즈 2</strong><small id="quiz-pattern2-count">20문제 · 예문 빈칸에 알맞은 문형</small></button>
             <button id="quiz-order" class="menu-option" type="button"><span>★</span><strong>어순 배열</strong><small id="quiz-order-count">20문제 · 연속 4어절 중 ★ 자리 찾기</small></button>
+            <button id="quiz-nonogram" class="menu-option" type="button"><span>▦</span><strong>네모네모로직</strong><small>퍼즐 · 빨리 풀수록 랭킹 상승</small></button>
+            <button class="menu-option menu-option-empty" type="button" disabled aria-label="준비 중"><span>＋</span><strong>준비 중</strong><small>추후 추가 예정</small></button>
+            <button class="menu-option menu-option-empty" type="button" disabled aria-label="준비 중"><span>＋</span><strong>준비 중</strong><small>추후 추가 예정</small></button>
           </div>
+        </section>
+        <section id="puzzle-panel" class="menu-panel puzzle-view" aria-labelledby="puzzle-title" hidden>
+          <button id="puzzle-back" class="back-button" type="button">← 퀴즈 선택</button>
+          <div id="puzzle-menu" class="puzzle-menu">
+          <h2 id="puzzle-title">네모네모로직</h2>
+          <div class="puzzle-levels">
+            <button class="puzzle-level-button" data-puzzle-level="easy" type="button"><strong>쉬움</strong><small>5 × 5</small></button>
+            <button class="puzzle-level-button" data-puzzle-level="medium" type="button"><strong>중간</strong><small>10 × 10</small></button>
+            <button class="puzzle-level-button" data-puzzle-level="hard" type="button"><strong>어려움</strong><small>15 × 15</small></button>
+          </div>
+          <button id="puzzle-ranking-open" class="puzzle-ranking-open" type="button">🏆 랭킹 보기</button>
+        </div>
+        <div id="puzzle-ranking" class="puzzle-ranking" hidden>
+          <h2>🏆 네모네모로직 랭킹</h2>
+          <div class="puzzle-rank-tabs" role="group" aria-label="난이도 선택">
+            <button data-rank-level="easy" type="button">쉬움</button><button data-rank-level="medium" type="button">중간</button><button data-rank-level="hard" type="button">어려움</button>
+          </div>
+          <ol id="puzzle-rank-list" class="puzzle-rank-list"></ol>
+          <p class="settings-description">빨리 푼 순서로 난이도마다 10위까지 기록돼요. 퍼즐 하나는 처음 완성했을 때만 기록돼요.</p>
+          <button id="puzzle-ranking-back" class="puzzle-ranking-open" type="button">난이도 선택</button>
+        </div>
+        <div id="puzzle-game" class="puzzle-game" hidden>
+          <div class="puzzle-toolbar">
+            <strong id="puzzle-level-label"></strong>
+            <span id="puzzle-timer" class="puzzle-timer" aria-label="풀이 시간">⏱ 00:00.0</span>
+            <div class="puzzle-modes" role="group" aria-label="입력 방식">
+              <button id="puzzle-mode-fill" class="puzzle-mode is-active" type="button" aria-pressed="true">■ 칠하기</button>
+              <button id="puzzle-mode-mark" class="puzzle-mode" type="button" aria-pressed="false">✕ 표시</button>
+            </div>
+          </div>
+          <div id="puzzle-board" class="nono-wrap"><div id="nono-grid" class="nono-grid" role="grid" aria-label="네모네모로직 판"></div></div>
+          <p id="puzzle-status" class="puzzle-status" aria-live="polite"></p>
+          <div class="puzzle-actions">
+            <button id="puzzle-reset" type="button">처음부터</button>
+            <button id="puzzle-new" type="button">새 퍼즐</button>
+            <button id="puzzle-levels-back" type="button">난이도 선택</button>
+          </div>
+        </div>
         </section>
         <section id="review-modes" class="menu-panel" hidden>
           <h2>복습 종류를 골라주세요</h2><p class="subtitle">학습하며 표시한 단어를 다시 확인해요.</p>
@@ -281,6 +322,7 @@ const homeSubview = $('#home-subview')
 const homeGoal = $('#daily-goal')
 const learningDashboard = $('#learning-dashboard')
 const quizModes = $('#quiz-modes')
+const puzzlePanel = $('#puzzle-panel')
 const examPanel = $('#exam-panel')
 const reviewModes = $('#review-modes')
 const dailyCalendarGrid = $('#daily-calendar-grid') as HTMLDivElement
@@ -1353,13 +1395,15 @@ function renderMonthlyCalendar() {
   dailyCalendarGrid.replaceChildren(...blanks, ...cells)
 }
 
-function showHomeSubview(view: 'quiz' | 'review' | 'listening' | 'exam' | 'stats') {
+function showHomeSubview(view: 'quiz' | 'review' | 'listening' | 'exam' | 'stats' | 'puzzle') {
   homeMenu.hidden = true
   homeGoal.hidden = true
   jlptDday.hidden = true
   learningDashboard.hidden = view !== 'stats'
   homeSubview.hidden = false
   quizModes.hidden = view !== 'quiz'
+  puzzlePanel.hidden = view !== 'puzzle'
+  $('#subview-back').hidden = view === 'puzzle' // 퍼즐 화면은 자체 '← 퀴즈 선택' 버튼을 쓴다
   reviewModes.hidden = view !== 'review'
   listeningModes.hidden = view !== 'listening'
   examPanel.hidden = view !== 'exam'
@@ -2090,7 +2134,7 @@ function showListeningMenu() { goHome(); showHomeSubview('listening') }
 
 function goHome() {
   home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; achievementsView.hidden = true; scripts.stop()
-  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; reviewModes.hidden = true; listeningModes.hidden = true; examPanel.hidden = true
+  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; puzzlePanel.hidden = true; leavePuzzle(); reviewModes.hidden = true; listeningModes.hidden = true; examPanel.hidden = true
   homeGoal.hidden = false; jlptDday.hidden = false; learningDashboard.hidden = true
   setActiveNav('nav-home')
   const now = new Date(); calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1)
@@ -2115,6 +2159,318 @@ function showSettingsPage() {
   home.hidden = true; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; achievementsView.hidden = true; scripts.stop(); settingsView.hidden = false
   setActiveNav('nav-settings')
 }
+
+// ---- 네모네모로직 (퀴즈 도전) ----
+const puzzleMenu = $('#puzzle-menu')
+const puzzleGame = $('#puzzle-game')
+const puzzleLevelLabel = $('#puzzle-level-label')
+const puzzleModeFill = $('#puzzle-mode-fill') as HTMLButtonElement
+const puzzleModeMark = $('#puzzle-mode-mark') as HTMLButtonElement
+const puzzleStatus = $('#puzzle-status')
+const nonoWrap = $('#puzzle-board')
+const nonoGrid = $('#nono-grid')
+type PuzzleLevel = 'easy' | 'medium' | 'hard'
+type PuzzleCell = 0 | 1 | 2 // 0: 빈칸, 1: 칠함, 2: X 표시
+const PUZZLE_LEVELS: Record<PuzzleLevel, { label: string; size: number }> = {
+  easy: { label: '쉬움', size: 5 },
+  medium: { label: '중간', size: 10 },
+  hard: { label: '어려움', size: 15 },
+}
+const PUZZLE_FILL_RATIO = 0.6
+let puzzleRankRecorded = false
+let puzzleRankJustRecorded = 0
+// 풀이 시간: 첫 칸을 누른 순간부터 완성할 때까지
+const PUZZLE_RANK_KEY = 'iinwha-jlpt.puzzle-ranks.v1'
+const PUZZLE_RANK_LIMIT = 10
+type PuzzleRank = { ms: number; at: string }
+let puzzleStartedAt: number | null = null
+let puzzleElapsed = 0
+let puzzleTimerId = 0
+let puzzleRankMessage = ''
+let puzzleRankLevel: PuzzleLevel = 'easy'
+
+function formatPuzzleTime(ms: number): string {
+  const tenths = Math.floor(ms / 100) % 10
+  const totalSeconds = Math.floor(ms / 1000)
+  return `${String(Math.floor(totalSeconds / 60)).padStart(2, '0')}:${String(totalSeconds % 60).padStart(2, '0')}.${tenths}`
+}
+
+function updatePuzzleTimer() {
+  if (puzzleStartedAt !== null && !puzzleSolved) puzzleElapsed = Date.now() - puzzleStartedAt
+  document.querySelector<HTMLElement>('#puzzle-timer')!.textContent = `⏱ ${formatPuzzleTime(puzzleElapsed)}`
+}
+
+function stopPuzzleTimer() {
+  window.clearInterval(puzzleTimerId)
+  puzzleTimerId = 0
+}
+
+function startPuzzleTimer() {
+  if (puzzleStartedAt !== null) return
+  puzzleStartedAt = Date.now()
+  puzzleTimerId = window.setInterval(updatePuzzleTimer, 100)
+}
+
+function loadPuzzleRanks(): Record<PuzzleLevel, PuzzleRank[]> {
+  const empty = { easy: [], medium: [], hard: [] } as Record<PuzzleLevel, PuzzleRank[]>
+  try {
+    const saved = JSON.parse(localStorage.getItem(PUZZLE_RANK_KEY) ?? '{}') as Partial<Record<PuzzleLevel, PuzzleRank[]>>
+    for (const level of ['easy', 'medium', 'hard'] as const) {
+      const list = saved[level]
+      if (Array.isArray(list)) empty[level] = list.filter((item) => Number.isFinite(item?.ms) && typeof item?.at === 'string').slice(0, PUZZLE_RANK_LIMIT)
+    }
+  } catch { /* 저장된 랭킹이 없거나 읽을 수 없으면 빈 랭킹으로 시작한다. */ }
+  return empty
+}
+
+/** 기록을 랭킹에 넣고 순위(1~10)를 돌려준다. 10위 안에 못 들면 null. */
+function recordPuzzleTime(level: PuzzleLevel, ms: number): number | null {
+  const ranks = loadPuzzleRanks()
+  const entry: PuzzleRank = { ms, at: new Date().toISOString() }
+  const list = [...ranks[level], entry].sort((a, b) => a.ms - b.ms || a.at.localeCompare(b.at))
+  const position = list.indexOf(entry)
+  ranks[level] = list.slice(0, PUZZLE_RANK_LIMIT)
+  try { localStorage.setItem(PUZZLE_RANK_KEY, JSON.stringify(ranks)) } catch { /* 이번 기록만 저장하지 못한다. */ }
+  return position < PUZZLE_RANK_LIMIT ? position + 1 : null
+}
+
+function renderPuzzleRanking() {
+  document.querySelectorAll<HTMLButtonElement>('[data-rank-level]').forEach((button) => button.classList.toggle('is-active', button.dataset.rankLevel === puzzleRankLevel))
+  const list = loadPuzzleRanks()[puzzleRankLevel]
+  document.querySelector<HTMLOListElement>('#puzzle-rank-list')!.replaceChildren(...(list.length ? list.map((item, index) => {
+    const row = document.createElement('li')
+    const date = new Date(item.at)
+    const when = `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, '0')}.${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+    row.append(
+      Object.assign(document.createElement('span'), { className: 'rank-n', textContent: String(index + 1) }),
+      Object.assign(document.createElement('strong'), { className: 'rank-time', textContent: formatPuzzleTime(item.ms) }),
+      Object.assign(document.createElement('span'), { className: 'rank-date', textContent: when }),
+    )
+    return row
+  }) : [Object.assign(document.createElement('li'), { className: 'rank-empty', textContent: '아직 기록이 없어요. 퍼즐을 완성해 보세요!' })]))
+}
+let puzzleLevel: PuzzleLevel = 'easy'
+let puzzleRowClues: number[][] = []
+let puzzleColClues: number[][] = []
+let puzzleCells: PuzzleCell[][] = []
+let puzzleCellEls: HTMLElement[][] = []
+let puzzleRowClueEls: HTMLElement[] = []
+let puzzleColClueEls: HTMLElement[] = []
+let puzzleTarget = 0
+let puzzleSolved = false
+let puzzleMode: 1 | 2 = 1
+let puzzlePaint: PuzzleCell | null = null
+
+function makePuzzleGrid(size: number): boolean[][] {
+  const total = size * size
+  const filledCount = Math.round(total * PUZZLE_FILL_RATIO)
+  const grid = Array.from({ length: size }, () => Array<boolean>(size).fill(false))
+  for (const index of shuffled(Array.from({ length: total }, (_, position) => position)).slice(0, filledCount)) {
+    grid[Math.floor(index / size)][index % size] = true
+  }
+  return grid
+}
+
+function lineClue(line: boolean[]): number[] {
+  const clue: number[] = []
+  let run = 0
+  for (const filled of line) {
+    if (filled) run += 1
+    else if (run > 0) { clue.push(run); run = 0 }
+  }
+  if (run > 0) clue.push(run)
+  return clue.length > 0 ? clue : [0]
+}
+
+function sameClue(a: number[], b: number[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index])
+}
+
+function playerRowClue(r: number): number[] {
+  return lineClue(puzzleCells[r].map((cell) => cell === 1))
+}
+
+function playerColClue(c: number): number[] {
+  return lineClue(puzzleCells.map((row) => row[c] === 1))
+}
+
+function refreshPuzzleLines(r: number, c: number) {
+  puzzleRowClueEls[r].classList.toggle('is-done', sameClue(playerRowClue(r), puzzleRowClues[r]))
+  puzzleColClueEls[c].classList.toggle('is-done', sameClue(playerColClue(c), puzzleColClues[c]))
+}
+
+function updatePuzzleStatus() {
+  const filled = puzzleCells.flat().filter((cell) => cell === 1).length
+  puzzleStatus.textContent = puzzleSolved
+    ? `🎉 퍼즐 완성! ⏱ ${formatPuzzleTime(puzzleElapsed)}${puzzleRankJustRecorded ? puzzleRankMessage : puzzleRankRecorded ? ' (이 퍼즐의 랭킹은 이미 기록됐어요)' : ''}`
+    : `칠한 칸 ${filled} / ${puzzleTarget}`
+  puzzleStatus.classList.toggle('is-solved', puzzleSolved)
+}
+
+function setPuzzleMode(mode: 1 | 2) {
+  puzzleMode = mode
+  puzzleModeFill.classList.toggle('is-active', mode === 1)
+  puzzleModeMark.classList.toggle('is-active', mode === 2)
+  puzzleModeFill.setAttribute('aria-pressed', String(mode === 1))
+  puzzleModeMark.setAttribute('aria-pressed', String(mode === 2))
+}
+
+function buildClueElement(className: string, clue: number[]): HTMLElement {
+  const element = document.createElement('div')
+  element.className = className
+  element.append(...clue.map((value) => Object.assign(document.createElement('span'), { textContent: String(value) })))
+  return element
+}
+
+function renderPuzzle() {
+  const size = puzzleRowClues.length
+  const items: HTMLElement[] = [Object.assign(document.createElement('div'), { className: 'nono-corner' })]
+  puzzleColClueEls = puzzleColClues.map((clue) => buildClueElement('nono-col-clue', clue))
+  items.push(...puzzleColClueEls)
+  puzzleRowClueEls = []
+  puzzleCellEls = []
+  for (let r = 0; r < size; r += 1) {
+    const rowClue = buildClueElement('nono-row-clue', puzzleRowClues[r])
+    puzzleRowClueEls.push(rowClue)
+    items.push(rowClue)
+    const rowCells: HTMLElement[] = []
+    for (let c = 0; c < size; c += 1) {
+      const cell = document.createElement('div')
+      cell.className = 'nono-cell'
+      cell.setAttribute('role', 'gridcell')
+      cell.dataset.r = String(r); cell.dataset.c = String(c)
+      if (r === 0) cell.classList.add('edge-t')
+      if (c === 0) cell.classList.add('edge-l')
+      if (r % 5 === 4 && r < size - 1) cell.classList.add('sep-r')
+      if (c % 5 === 4 && c < size - 1) cell.classList.add('sep-c')
+      rowCells.push(cell)
+      items.push(cell)
+    }
+    puzzleCellEls.push(rowCells)
+  }
+  nonoGrid.classList.remove('is-solved')
+  nonoGrid.replaceChildren(...items)
+  for (let r = 0; r < size; r += 1) refreshPuzzleLines(r, r)
+}
+
+function layoutPuzzle() {
+  const size = puzzleRowClues.length
+  if (puzzleGame.hidden || size === 0) return
+  const available = Math.max(240, nonoWrap.clientWidth)
+  const clueWidth = (font: number) => Math.max(...puzzleRowClues.map((clue) => clue.reduce((sum, value) => sum + String(value).length * font * 0.62, 0) + (clue.length - 1) * 4)) + 10
+  let cell = 16
+  for (let candidate = 36; candidate >= 16; candidate -= 1) {
+    const font = Math.max(9, Math.round(candidate * 0.52))
+    if (clueWidth(font) + candidate * size + 2 <= available) { cell = candidate; break }
+  }
+  const font = Math.max(9, Math.round(cell * 0.52))
+  const clueHeight = Math.max(...puzzleColClues.map((clue) => clue.length)) * font * 1.15 + 10
+  nonoGrid.style.setProperty('--n', String(size))
+  nonoGrid.style.setProperty('--cell', `${cell}px`)
+  nonoGrid.style.setProperty('--clue-font', `${font}px`)
+  nonoGrid.style.setProperty('--clue-w', `${Math.ceil(clueWidth(font))}px`)
+  nonoGrid.style.setProperty('--clue-h', `${Math.ceil(clueHeight)}px`)
+}
+
+function resetPuzzleBoard() {
+  puzzleCells = puzzleRowClues.map(() => puzzleColClues.map((): PuzzleCell => 0))
+  puzzleSolved = false
+  puzzleRankJustRecorded = 0
+  puzzleRankMessage = ''
+  stopPuzzleTimer(); puzzleStartedAt = null; puzzleElapsed = 0; updatePuzzleTimer()
+  puzzlePaint = null
+  renderPuzzle()
+  layoutPuzzle()
+  updatePuzzleStatus()
+}
+
+function startPuzzle(level: PuzzleLevel) {
+  const { label, size } = PUZZLE_LEVELS[level]
+  const grid = makePuzzleGrid(size)
+  puzzleLevel = level
+  puzzleRankRecorded = false
+  puzzleRowClues = grid.map(lineClue)
+  puzzleColClues = Array.from({ length: size }, (_, c) => lineClue(grid.map((row) => row[c])))
+  puzzleTarget = grid.flat().filter(Boolean).length
+  puzzleLevelLabel.textContent = `${label} · ${size} × ${size}`
+  setPuzzleMode(1)
+  puzzleMenu.hidden = true
+  puzzleGame.hidden = false
+  resetPuzzleBoard()
+}
+
+function showPuzzleMenu() {
+  puzzlePaint = null
+  stopPuzzleTimer()
+  puzzleGame.hidden = true
+  document.querySelector<HTMLElement>('#puzzle-ranking')!.hidden = true
+  puzzleMenu.hidden = false
+}
+
+function puzzleCellFromPoint(x: number, y: number): { r: number; c: number } | null {
+  const cell = document.elementFromPoint(x, y)?.closest<HTMLElement>('.nono-cell')
+  return cell ? { r: Number(cell.dataset.r), c: Number(cell.dataset.c) } : null
+}
+
+function paintPuzzleCell(r: number, c: number) {
+  if (puzzlePaint === null || puzzleSolved) return
+  startPuzzleTimer()
+  const current = puzzleCells[r][c]
+  // 지우는 중에는 지금 선택한 입력 방식으로 칠해진 칸만 지운다.
+  if (puzzlePaint === 0 ? current !== puzzleMode : current === puzzlePaint) return
+  puzzleCells[r][c] = puzzlePaint
+  const element = puzzleCellEls[r][c]
+  element.classList.toggle('is-filled', puzzlePaint === 1)
+  element.classList.toggle('is-marked', puzzlePaint === 2)
+  refreshPuzzleLines(r, c)
+  // 정답과 똑같은 그림이 아니어도 모든 가로·세로 숫자를 만족하면 완성으로 인정한다.
+  puzzleSolved = puzzleRowClues.every((clue, row) => sameClue(playerRowClue(row), clue)) && puzzleColClues.every((clue, col) => sameClue(playerColClue(col), clue))
+  nonoGrid.classList.toggle('is-solved', puzzleSolved)
+  if (puzzleSolved && puzzleStartedAt !== null) { puzzleElapsed = Date.now() - puzzleStartedAt; stopPuzzleTimer(); updatePuzzleTimer() }
+  if (puzzleSolved && !puzzleRankRecorded) {
+    // '처음부터'로 다시 풀어도 같은 퍼즐의 랭킹은 한 번만 기록한다. (퍼즐은 경험치를 주지 않는다)
+    puzzleRankRecorded = true
+    puzzleRankJustRecorded = 1
+    const rank = recordPuzzleTime(puzzleLevel, puzzleElapsed)
+    puzzleRankMessage = rank ? ` · 🏆 ${rank}위!` : ` · 랭킹 ${PUZZLE_RANK_LIMIT}위 안에는 들지 못했어요.`
+  }
+  updatePuzzleStatus()
+}
+
+nonoGrid.addEventListener('pointerdown', (event) => {
+  const target = puzzleCellFromPoint(event.clientX, event.clientY)
+  if (!target || puzzleSolved) return
+  event.preventDefault()
+  puzzlePaint = puzzleCells[target.r][target.c] === puzzleMode ? 0 : puzzleMode
+  try { nonoGrid.setPointerCapture(event.pointerId) } catch { /* 포인터 캡처를 못 해도 칠하기는 동작한다. */ }
+  paintPuzzleCell(target.r, target.c)
+})
+nonoGrid.addEventListener('pointermove', (event) => {
+  if (puzzlePaint === null) return
+  const target = puzzleCellFromPoint(event.clientX, event.clientY)
+  if (target) paintPuzzleCell(target.r, target.c)
+})
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) nonoGrid.addEventListener(type, () => { puzzlePaint = null })
+nonoGrid.addEventListener('contextmenu', (event) => event.preventDefault())
+puzzleModeFill.addEventListener('click', () => setPuzzleMode(1))
+puzzleModeMark.addEventListener('click', () => setPuzzleMode(2))
+document.querySelectorAll<HTMLButtonElement>('[data-puzzle-level]').forEach((button) => button.addEventListener('click', () => startPuzzle(button.dataset.puzzleLevel as PuzzleLevel)))
+document.querySelector<HTMLButtonElement>('#puzzle-reset')!.addEventListener('click', resetPuzzleBoard)
+document.querySelector<HTMLButtonElement>('#puzzle-new')!.addEventListener('click', () => startPuzzle(puzzleLevel))
+document.querySelector<HTMLButtonElement>('#puzzle-levels-back')!.addEventListener('click', showPuzzleMenu)
+document.querySelector<HTMLButtonElement>('#puzzle-ranking-open')!.addEventListener('click', () => {
+  puzzleMenu.hidden = true
+  document.querySelector<HTMLElement>('#puzzle-ranking')!.hidden = false
+  renderPuzzleRanking()
+})
+document.querySelector<HTMLButtonElement>('#puzzle-ranking-back')!.addEventListener('click', showPuzzleMenu)
+document.querySelectorAll<HTMLButtonElement>('[data-rank-level]').forEach((button) => button.addEventListener('click', () => { puzzleRankLevel = button.dataset.rankLevel as PuzzleLevel; renderPuzzleRanking() }))
+window.addEventListener('resize', layoutPuzzle)
+const puzzlePanelOpen = () => { showPuzzleMenu(); showHomeSubview('puzzle'); window.scrollTo({ top: 0 }) }
+/** 퍼즐 화면을 떠날 때: 진행 중인 타이머와 드래그 상태를 멈춘다. */
+function leavePuzzle() { puzzlePaint = null; stopPuzzleTimer() }
+$('#quiz-nonogram').addEventListener('click', puzzlePanelOpen)
+$('#puzzle-back').addEventListener('click', () => { leavePuzzle(); showHomeSubview('quiz') })
 
 $('#nav-home').addEventListener('click', goHome)
 $('#nav-scope').addEventListener('click', showScopePage)
