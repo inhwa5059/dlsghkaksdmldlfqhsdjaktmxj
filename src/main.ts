@@ -11,6 +11,8 @@ import { YACHT_CATEGORIES, YACHT_ROLLS, YACHT_UPPER_BONUS_AT, YACHT_UPPER_BONUS,
 import type { YachtCategory, YachtState } from './yacht'
 import { MINES_LEVELS, chordCell, flagsPlaced, newMinesGame, openCell as openMinesCell, toggleFlag as toggleMinesFlag } from './mines'
 import type { MinesGame, MinesLevel } from './mines'
+import { OX_MIN_WORDS, OX_PENALTY_SECONDS, OX_RECORD_KEY, OX_SECONDS, addOxRecord, answerOx, isOxOver, makeOxQuestion, newOxSession, normalizeOxRecords, oxAccuracy, remainingMs, shuffleWords } from './ox-quiz'
+import type { OxQuestion, OxRecord, OxSession, OxWord } from './ox-quiz'
 import { LAST_BACKUP_KEY, createFullBackup, parseFullBackup, restoreFullBackup } from './backup'
 import { EXAM_DAILY_LIMIT, EXAM_KEY, EXAM_MINUTES, EXAM_QUESTIONS, buildExamChart, emptyExamStore, formatExamDate, loadExamStore, saveExamStore } from './exam'
 import type { ExamStore } from './exam'
@@ -152,6 +154,7 @@ root.innerHTML = `
             <button id="quiz-pattern1" class="menu-option" type="button"><span>文→가</span><strong>문형 뜻 찾기</strong></button>
             <button id="quiz-pattern2" class="menu-option" type="button"><span>▢</span><strong>알맞은 문형 찾기</strong></button>
             <button id="quiz-order" class="menu-option" type="button"><span>★</span><strong>어순 배열</strong></button>
+            <button id="quiz-ox" class="menu-option" type="button"><span>O/X</span><strong>스피드 O/X</strong></button>
           </div>
         </section>
         <section id="game-modes" class="menu-panel" hidden>
@@ -161,6 +164,24 @@ root.innerHTML = `
             <button id="quiz-yacht" class="menu-option" type="button"><span>🎲</span><strong>요트 다이스</strong></button>
             <button id="quiz-mines" class="menu-option" type="button"><span>💣</span><strong>지뢰찾기</strong></button>
           </div>
+        </section>
+        <section id="ox-panel" class="menu-panel ox-view" aria-labelledby="ox-title" hidden>
+          <button id="ox-back" class="back-button" type="button">← 퀴즈 선택</button>
+          <h2 id="ox-title">⭕❌ 스피드 O/X 퀴즈</h2>
+          <div id="ox-intro">
+            <p class="ox-rule">일본어 단어와 뜻이 <b>맞는 짝이면 O</b>, <b>아니면 X</b>를 눌러요.<br>제한 시간 <b>${OX_SECONDS / 60}분</b> 안에 최대한 많이 맞히세요. 틀리면 남은 시간이 <b>${OX_PENALTY_SECONDS}초</b> 줄어요.</p>
+            <button id="ox-start" class="ox-primary" type="button">시작</button>
+            <h3 class="yacht-records-title">🏆 내 최고 기록</h3>
+            <ol id="ox-record-list" class="puzzle-rank-list"></ol>
+          </div>
+          <div id="ox-play" hidden>
+            <div class="ox-hud"><strong id="ox-timer" class="puzzle-timer">⏱ 2:00.0</strong><span id="ox-count" class="ox-count"></span></div>
+            <div class="ox-bar" aria-hidden="true"><i id="ox-bar-fill"></i></div>
+            <div id="ox-card" class="ox-card"><span id="ox-penalty" class="ox-penalty" aria-hidden="true">-${OX_PENALTY_SECONDS}초</span><p id="ox-word" class="ox-word"></p><p id="ox-reading" class="ox-reading"></p><p id="ox-meaning" class="ox-meaning"></p></div>
+            <div class="ox-buttons"><button id="ox-no" class="ox-btn is-no" type="button" aria-label="X 틀린 짝">✕</button><button id="ox-yes" class="ox-btn is-yes" type="button" aria-label="O 맞는 짝">◯</button></div>
+            <p class="ox-hint">키보드: ← X · → O</p>
+          </div>
+          <div id="ox-result" class="ox-result" hidden></div>
         </section>
         <section id="puzzle-panel" class="menu-panel puzzle-view" aria-labelledby="puzzle-title" hidden>
           <button id="puzzle-back" class="back-button" type="button">← 게임/퍼즐</button>
@@ -376,6 +397,7 @@ const gameModes = $('#game-modes')
 const puzzlePanel = $('#puzzle-panel')
 const yachtPanel = $('#yacht-panel')
 const minesPanel = $('#mines-panel')
+const oxPanel = $('#ox-panel')
 const examPanel = $('#exam-panel')
 const reviewModes = $('#review-modes')
 const dailyCalendarGrid = $('#daily-calendar-grid') as HTMLDivElement
@@ -1435,7 +1457,7 @@ function renderMonthlyCalendar() {
   dailyCalendarGrid.replaceChildren(...blanks, ...cells)
 }
 
-function showHomeSubview(view: 'quiz' | 'games' | 'review' | 'listening' | 'exam' | 'stats' | 'puzzle' | 'yacht' | 'mines') {
+function showHomeSubview(view: 'quiz' | 'games' | 'review' | 'listening' | 'exam' | 'stats' | 'puzzle' | 'yacht' | 'mines' | 'ox') {
   homeMenu.hidden = true
   homeGoal.hidden = true
   jlptDday.hidden = true
@@ -1446,7 +1468,9 @@ function showHomeSubview(view: 'quiz' | 'games' | 'review' | 'listening' | 'exam
   puzzlePanel.hidden = view !== 'puzzle'
   yachtPanel.hidden = view !== 'yacht'
   minesPanel.hidden = view !== 'mines'
-  $('#subview-back').hidden = view === 'puzzle' || view === 'yacht' || view === 'mines' // 게임 화면은 자체 '← 게임/퍼즐' 버튼을 쓴다
+  oxPanel.hidden = view !== 'ox'
+  if (view !== 'ox') stopOxTimer()
+  $('#subview-back').hidden = view === 'puzzle' || view === 'yacht' || view === 'mines' || view === 'ox' // 게임 화면은 자체 '← 게임/퍼즐' 버튼을 쓴다
   reviewModes.hidden = view !== 'review'
   listeningModes.hidden = view !== 'listening'
   examPanel.hidden = view !== 'exam'
@@ -2177,7 +2201,7 @@ function showListeningMenu() { goHome(); showHomeSubview('listening') }
 
 function goHome() {
   home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; achievementsView.hidden = true; scripts.stop()
-  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; gameModes.hidden = true; puzzlePanel.hidden = true; yachtPanel.hidden = true; minesPanel.hidden = true; leavePuzzle(); stopMinesTimer(); reviewModes.hidden = true; listeningModes.hidden = true; examPanel.hidden = true
+  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; gameModes.hidden = true; oxPanel.hidden = true; stopOxTimer(); puzzlePanel.hidden = true; yachtPanel.hidden = true; minesPanel.hidden = true; leavePuzzle(); stopMinesTimer(); reviewModes.hidden = true; listeningModes.hidden = true; examPanel.hidden = true
   homeGoal.hidden = false; jlptDday.hidden = false; learningDashboard.hidden = true
   setActiveNav('nav-home')
   const now = new Date(); calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1)
@@ -2813,6 +2837,156 @@ function minesFlagCell(index: number, fromLongPress = false) {
   if (fromLongPress) minesLastFlagAt = Date.now()
   if (toggleMinesFlag(minesGame, index)) afterMinesAction()
 }
+
+// ---- 스피드 O/X 퀴즈 (퀴즈 도전) ----
+let oxSession: OxSession | null = null
+let oxQuestion: OxQuestion | null = null
+let oxQueue: OxWord[] = []
+let oxTimerId: number | null = null
+let oxFlashId: number | null = null
+
+function loadOxRecords(): OxRecord[] {
+  try { return normalizeOxRecords(JSON.parse(localStorage.getItem(OX_RECORD_KEY) ?? '[]')) } catch { return [] }
+}
+function saveOxRecords(list: OxRecord[]) {
+  try { localStorage.setItem(OX_RECORD_KEY, JSON.stringify(list)) } catch { /* 저장 공간이 없으면 기록만 건너뛴다 */ }
+}
+function oxPool(): Word[] {
+  return getScopedWords().filter((word) => word.meaning.trim() !== '')
+}
+function renderOxRecords() {
+  const list = loadOxRecords()
+  $('#ox-record-list').replaceChildren(...(list.length ? list.map((item, index) => {
+    const li = document.createElement('li')
+    const date = new Date(item.at)
+    const when = Number.isNaN(date.getTime()) ? '' : `${date.getMonth() + 1}/${date.getDate()}`
+    li.innerHTML = `<span class="rank-n">${index + 1}</span><span class="rank-time">${item.score}점 <small>(${item.answered}문제 중)</small></span><span class="rank-date">${when}</span>`
+    return li
+  }) : [Object.assign(document.createElement('li'), { className: 'rank-empty', textContent: '아직 기록이 없어요.' })]))
+}
+function stopOxTimer() {
+  if (oxTimerId !== null) window.clearInterval(oxTimerId)
+  oxTimerId = null
+  if (oxFlashId !== null) window.clearTimeout(oxFlashId)
+  oxFlashId = null
+  oxSession = null
+}
+function formatOxTime(ms: number): string {
+  const total = Math.max(0, ms)
+  const seconds = Math.floor(total / 1000)
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}.${Math.floor((total % 1000) / 100)}`
+}
+function renderOxHud() {
+  if (!oxSession) return
+  const left = remainingMs(oxSession, Date.now())
+  $('#ox-timer').textContent = `⏱ ${formatOxTime(left)}`
+  $('#ox-timer').classList.toggle('is-low', left <= 30000)
+  $('#ox-bar-fill').style.width = `${Math.min(100, (left / (OX_SECONDS * 1000)) * 100)}%`
+  $('#ox-count').textContent = `정답 ${oxSession.correct} · 오답 ${oxSession.wrong}`
+}
+function nextOxQuestion() {
+  const pool = oxPool()
+  if (oxQueue.length === 0) oxQueue = shuffleWords(pool)
+  const word = oxQueue.pop()!
+  oxQuestion = makeOxQuestion(word, pool)
+  $('#ox-word').textContent = word.word
+  $('#ox-reading').textContent = word.reading && word.reading !== word.word ? word.reading : ''
+  $('#ox-meaning').textContent = oxQuestion.shown
+}
+function openOx() {
+  stopOxTimer()
+  $('#ox-intro').hidden = false
+  $('#ox-play').hidden = true
+  $('#ox-result').hidden = true
+  renderOxRecords()
+  showHomeSubview('ox')
+  window.scrollTo({ top: 0 })
+}
+function startOx() {
+  const poolSize = oxPool().length
+  if (poolSize < OX_MIN_WORDS) {
+    $('#ox-intro').querySelector('.ox-rule')!.textContent = `학습 범위에 맞는 단어가 ${poolSize}개뿐이에요. 단어가 ${OX_MIN_WORDS}개 이상 필요하니 '학습 범위'에서 범위를 넓혀 주세요.`
+    return
+  }
+  stopOxTimer()
+  oxQueue = []
+  oxSession = newOxSession(Date.now())
+  $('#ox-intro').hidden = true
+  $('#ox-result').hidden = true
+  $('#ox-play').hidden = false
+  $('#ox-card').className = 'ox-card'
+  nextOxQuestion()
+  renderOxHud()
+  oxTimerId = window.setInterval(() => {
+    if (!oxSession) return
+    if (isOxOver(oxSession, Date.now())) finishOx()
+    else renderOxHud()
+  }, 80)
+}
+function answerOxChoice(saidMatch: boolean) {
+  if (!oxSession || !oxQuestion) return
+  const result = answerOx(oxSession, oxQuestion, saidMatch, Date.now())
+  if (result === null) { finishOx(); return }
+  const card = $('#ox-card')
+  card.className = `ox-card ${result ? 'is-right' : 'is-wrong'}`
+  if (!result) { const pen = $('#ox-penalty'); pen.classList.remove('is-show'); void pen.offsetWidth; pen.classList.add('is-show') }
+  if (oxFlashId !== null) window.clearTimeout(oxFlashId)
+  oxFlashId = window.setTimeout(() => { card.className = 'ox-card' }, 160)
+  renderOxHud()
+  if (isOxOver(oxSession, Date.now())) { finishOx(); return }
+  nextOxQuestion()
+}
+function finishOx() {
+  const session = oxSession
+  if (!session) return
+  if (oxTimerId !== null) window.clearInterval(oxTimerId)
+  oxTimerId = null
+  oxSession = null
+  let rankText = ''
+  if (session.correct > 0) {
+    const added = addOxRecord(loadOxRecords(), { score: session.correct, answered: session.answered, at: new Date().toISOString() })
+    saveOxRecords(added.list)
+    if (added.rank !== null) rankText = `🏆 내 기록 ${added.rank}위!`
+  }
+  const result = $('#ox-result')
+  result.replaceChildren()
+  const add = (tag: string, className: string, text: string) => { const el = document.createElement(tag); el.className = className; el.textContent = text; result.append(el); return el }
+  add('p', 'ox-result-label', '결과')
+  add('p', 'ox-result-score', `${session.correct}점`)
+  if (rankText) add('p', 'ox-result-rank', rankText)
+  add('p', 'ox-result-detail', `${session.answered}문제 · 정확도 ${oxAccuracy(session)}% · 오답 ${session.wrong}개(-${session.wrong * OX_PENALTY_SECONDS}초) · 최고 연속 ${session.bestStreak}개`)
+  if (session.misses.length) {
+    add('h3', 'yacht-records-title', '틀린 문제 복습')
+    const list = document.createElement('ul')
+    list.className = 'ox-miss-list'
+    for (const miss of session.misses) {
+      const li = document.createElement('li')
+      const word = document.createElement('b'); word.textContent = miss.reading && miss.reading !== miss.word ? `${miss.word} (${miss.reading})` : miss.word
+      const right = document.createElement('span'); right.className = 'is-right'; right.textContent = miss.meaning
+      li.append(word, ' ', right)
+      if (!miss.isMatch) { const wrong = document.createElement('s'); wrong.textContent = miss.shown; li.append(' ', wrong) }
+      list.append(li)
+    }
+    result.append(list)
+  }
+  const again = add('button', 'ox-primary', '다시 도전') as HTMLButtonElement
+  again.type = 'button'
+  again.addEventListener('click', startOx)
+  $('#ox-play').hidden = true
+  result.hidden = false
+  renderOxRecords()
+}
+
+$('#quiz-ox').addEventListener('click', openOx)
+$('#ox-back').addEventListener('click', () => { stopOxTimer(); showHomeSubview('quiz') })
+$('#ox-start').addEventListener('click', startOx)
+$('#ox-yes').addEventListener('click', () => answerOxChoice(true))
+$('#ox-no').addEventListener('click', () => answerOxChoice(false))
+document.addEventListener('keydown', (event) => {
+  if (!oxSession || oxPanel.hidden) return
+  if (event.key === 'ArrowRight') { event.preventDefault(); answerOxChoice(true) }
+  else if (event.key === 'ArrowLeft') { event.preventDefault(); answerOxChoice(false) }
+})
 
 function openMines() { startMinesGame(minesLevel); showHomeSubview('mines'); window.scrollTo({ top: 0 }) }
 
