@@ -1480,6 +1480,35 @@ function hideReadingAnnotations(text: string) {
   return text.replace(/[（(][ぁ-ゖァ-ヺー・]+[）)]/g, '')
 }
 
+const TILDE_PATTERN = /[～~〜]/
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+// 예문 속 `표기(요미가나)`에서 표기 부분. 예문에는 정답 단어만 요미가나가 달려 있다.
+const ANNOTATED_TOKEN = /[^\s（()）「」『』、。…]+(?=[（(][ぁ-ゖァ-ヺー・]+[）)])/g
+
+/** 문맥구성 문제: 예문에서 정답 단어를 ＿＿＿＿로 가린다.
+ *  - ～가 붙은 단어는 ～를 떼고, ～로 나뉜 각 부분(たとえ～ても → たとえ / ても)을 따로 찾는다.
+ *  - 읽기의 (と)·(な) 같은 괄호 표기는 떼고, 'A・B' 꼴의 여러 표기는 각각 찾는다.
+ *  - 위 방법으로 못 찾으면(な형용사·활용형·복합동사 등 예문 요미가나가 사전형과 다른 경우), 예문에서 요미가나가 달린 단어가 하나뿐일 때 그 단어를 가린다. */
+function blankAnswerInExample(answer: Word, example: string): string {
+  const blank = '＿＿＿＿'
+  const hasTilde = TILDE_PATTERN.test(answer.word) || TILDE_PATTERN.test(answer.reading)
+  const splitParts = (text: string) => text.replace(/[（(][^）)]*[）)]/g, '').split(hasTilde ? /[～~〜・、]/ : /[・、]/).map((part) => part.trim()).filter(Boolean)
+  // 1) 예문의 `표기(요미가나)` 꼴에서 요미가나가 정답의 읽기와 같은 표기를 찾아 가린다.
+  let redacted = example
+  for (const reading of splitParts(answer.reading)) {
+    redacted = redacted.replace(new RegExp(`[一-龯々ぁ-ゖァ-ヺー]+(?=\\(${escapeRegExp(reading)}\\))`), blank)
+  }
+  if (redacted.includes(blank)) return redacted
+  // 2) 요미가나가 활용형·접미 형태로 달린 경우: 요미가나가 달린 단어가 하나뿐이면 그것이 정답이다. (～ 단어는 부분만 가려야 하므로 제외)
+  if (!hasTilde) {
+    const tokens = example.match(ANNOTATED_TOKEN) ?? []
+    if (tokens.length === 1) return example.replace(tokens[0], blank)
+  }
+  // 3) 요미가나 표기가 없는 예문은 단어 표기 자체를 찾아 가린다.
+  for (const part of splitParts(answer.word)) redacted = redacted.replace(part, blank)
+  return redacted
+}
+
 function buildStudyDeck(scopedWords: Word[]): Word[] {
   // 아직 학습하지 않은 단어를 랜덤으로 보여 주고, 복습 시간이 된 단어(어려움 10분·좋음 1일·쉬움 7일 후)를 사이사이에 끼워 넣는다.
   const fresh = shuffled(scopedWords.filter((word) => !marks[word.id]))
@@ -1722,10 +1751,7 @@ function renderQuiz(announceListening = false) {
     sentence.textContent = `${puzzle.prefix} ${slots} ${puzzle.suffix}`.replace(/\s{2,}/g, ' ').trim()
     prompt.replaceChildren(sentence)
   } else if (mode === 'context' && question.example) {
-    const escapedReading = question.answer.reading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    const conjugatedForm = new RegExp(`[一-龯々ぁ-ゖァ-ヺー]+(?=\\(${escapedReading}\\))`)
-    const redacted = question.example.example.replace(conjugatedForm, '＿＿＿＿')
-    prompt.textContent = hideReadingAnnotations(redacted.includes('＿＿＿＿') ? redacted : question.example.example.replace(question.answer.word, '＿＿＿＿'))
+    prompt.textContent = hideReadingAnnotations(blankAnswerInExample(question.answer, question.example.example))
   } else if (mode === 'pattern2' && question.example) {
     const sentence = document.createElement('span'); sentence.className = 'pattern-sentence'
     let blanked = ''; let cursor = 0
