@@ -128,11 +128,13 @@ root.innerHTML = `
           <button id="tile-today" class="home-tile tile-today" type="button"><span class="tile-icon">📖</span><span class="tile-title">단어 학습</span><small id="today-tile-copy">학습 범위의 단어</small></button>
           <button id="tile-pattern" class="home-tile tile-pattern" type="button"><span class="tile-icon">文</span><span class="tile-title">문형 학습</span><small id="pattern-tile-copy">학습 범위의 문형</small></button>
           <button id="tile-quiz" class="home-tile tile-quiz" type="button"><span class="tile-icon">✦</span><span class="tile-title">퀴즈 도전</span><small>100점에 도전</small></button>
-          <button id="tile-exam" class="home-tile tile-exam" type="button"><span class="tile-icon">📝</span><span class="tile-title">종합 테스트</span><small id="exam-tile-copy">30문제 · 30분</small></button>
+          <button id="tile-exam" class="home-tile tile-exam" type="button"><span class="tile-icon">📝</span><span class="tile-title">종합 테스트</span><small id="exam-tile-copy">오늘 3회 남음</small></button>
           <button id="tile-review" class="home-tile tile-review" type="button"><span class="tile-icon">↻</span><span class="tile-title">복습 세션</span><small id="review-tile-copy">복습할 단어 불러오는 중</small></button>
           <button id="tile-jpop" class="home-tile tile-jpop" type="button"><span class="tile-icon">♫</span><span class="tile-title">JPOP</span><small>가사 읽기</small></button>
           <button id="tile-listening" class="home-tile tile-listening" type="button"><span class="tile-icon">🎧</span><span class="tile-title">청해/독해</span><small id="listening-tile-copy">뉴스 · 라디오 · 스크립트</small></button>
-          <button id="tile-stats" class="home-tile tile-stats" type="button"><span class="tile-icon">📊</span><span class="tile-title">학습 통계</span><small>이번 주 기록 · 달력 · 최근 퀴즈</small></button>
+          <button id="tile-stats" class="home-tile tile-stats" type="button"><span class="tile-icon">📊</span><span class="tile-title">학습 통계</span><small>주/월 별 기록 등</small></button>
+          <button id="tile-games" class="home-tile tile-games" type="button"><span class="tile-icon">🎮</span><span class="tile-title">게임/퍼즐</span></button>
+          <button id="tile-tobe" class="home-tile tile-tobe" type="button" disabled><span class="tile-icon">＋</span><span class="tile-title">tobe</span></button>
         </div>
       </div>
       <div id="home-subview" hidden>
@@ -150,13 +152,18 @@ root.innerHTML = `
             <button id="quiz-pattern1" class="menu-option" type="button"><span>文→가</span><strong>문형 뜻 찾기</strong></button>
             <button id="quiz-pattern2" class="menu-option" type="button"><span>▢</span><strong>알맞은 문형 찾기</strong></button>
             <button id="quiz-order" class="menu-option" type="button"><span>★</span><strong>어순 배열</strong></button>
+          </div>
+        </section>
+        <section id="game-modes" class="menu-panel" hidden>
+          <h2>게임/퍼즐</h2>
+          <div class="menu-options">
             <button id="quiz-nonogram" class="menu-option" type="button"><span>▦</span><strong>네모네모로직</strong></button>
             <button id="quiz-yacht" class="menu-option" type="button"><span>🎲</span><strong>요트 다이스</strong></button>
             <button id="quiz-mines" class="menu-option" type="button"><span>💣</span><strong>지뢰찾기</strong></button>
           </div>
         </section>
         <section id="puzzle-panel" class="menu-panel puzzle-view" aria-labelledby="puzzle-title" hidden>
-          <button id="puzzle-back" class="back-button" type="button">← 퀴즈 선택</button>
+          <button id="puzzle-back" class="back-button" type="button">← 게임/퍼즐</button>
           <div id="puzzle-menu" class="puzzle-menu">
           <h2 id="puzzle-title">네모네모로직</h2>
           <div class="puzzle-levels">
@@ -194,7 +201,7 @@ root.innerHTML = `
         </div>
         </section>
         <section id="yacht-panel" class="menu-panel yacht-view" aria-labelledby="yacht-title" hidden>
-          <button id="yacht-back" class="back-button" type="button">← 퀴즈 선택</button>
+          <button id="yacht-back" class="back-button" type="button">← 게임/퍼즐</button>
           <h2 id="yacht-title">🎲 요트 다이스</h2>
           <p class="subtitle">주사위 5개를 최대 3번 굴려 12개 칸을 한 번씩 채워요. 상단(1~6) 합계가 63점 이상이면 +35점!</p>
           <p id="yacht-status" class="yacht-status" aria-live="polite"></p>
@@ -209,7 +216,7 @@ root.innerHTML = `
           <ol id="yacht-record-list" class="puzzle-rank-list"></ol>
         </section>
         <section id="mines-panel" class="menu-panel mines-view" aria-labelledby="mines-title" hidden>
-          <button id="mines-back" class="back-button" type="button">← 퀴즈 선택</button>
+          <button id="mines-back" class="back-button" type="button">← 게임/퍼즐</button>
           <h2 id="mines-title">💣 지뢰찾기</h2>
           <p class="subtitle">지뢰가 없는 칸을 모두 열면 성공! 숫자는 주변 8칸의 지뢰 수예요. 첫 번째 칸은 항상 안전해요.</p>
           <div class="puzzle-rank-tabs" id="mines-levels" role="group" aria-label="난이도">
@@ -365,6 +372,7 @@ const homeSubview = $('#home-subview')
 const homeGoal = $('#daily-goal')
 const learningDashboard = $('#learning-dashboard')
 const quizModes = $('#quiz-modes')
+const gameModes = $('#game-modes')
 const puzzlePanel = $('#puzzle-panel')
 const yachtPanel = $('#yacht-panel')
 const minesPanel = $('#mines-panel')
@@ -1427,17 +1435,18 @@ function renderMonthlyCalendar() {
   dailyCalendarGrid.replaceChildren(...blanks, ...cells)
 }
 
-function showHomeSubview(view: 'quiz' | 'review' | 'listening' | 'exam' | 'stats' | 'puzzle' | 'yacht' | 'mines') {
+function showHomeSubview(view: 'quiz' | 'games' | 'review' | 'listening' | 'exam' | 'stats' | 'puzzle' | 'yacht' | 'mines') {
   homeMenu.hidden = true
   homeGoal.hidden = true
   jlptDday.hidden = true
   learningDashboard.hidden = view !== 'stats'
   homeSubview.hidden = false
   quizModes.hidden = view !== 'quiz'
+  gameModes.hidden = view !== 'games'
   puzzlePanel.hidden = view !== 'puzzle'
   yachtPanel.hidden = view !== 'yacht'
   minesPanel.hidden = view !== 'mines'
-  $('#subview-back').hidden = view === 'puzzle' || view === 'yacht' || view === 'mines' // 게임 화면은 자체 '← 퀴즈 선택' 버튼을 쓴다
+  $('#subview-back').hidden = view === 'puzzle' || view === 'yacht' || view === 'mines' // 게임 화면은 자체 '← 게임/퍼즐' 버튼을 쓴다
   reviewModes.hidden = view !== 'review'
   listeningModes.hidden = view !== 'listening'
   examPanel.hidden = view !== 'exam'
@@ -2168,7 +2177,7 @@ function showListeningMenu() { goHome(); showHomeSubview('listening') }
 
 function goHome() {
   home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; achievementsView.hidden = true; scripts.stop()
-  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; puzzlePanel.hidden = true; yachtPanel.hidden = true; minesPanel.hidden = true; leavePuzzle(); stopMinesTimer(); reviewModes.hidden = true; listeningModes.hidden = true; examPanel.hidden = true
+  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; gameModes.hidden = true; puzzlePanel.hidden = true; yachtPanel.hidden = true; minesPanel.hidden = true; leavePuzzle(); stopMinesTimer(); reviewModes.hidden = true; listeningModes.hidden = true; examPanel.hidden = true
   homeGoal.hidden = false; jlptDday.hidden = false; learningDashboard.hidden = true
   setActiveNav('nav-home')
   const now = new Date(); calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1)
@@ -2504,7 +2513,7 @@ const puzzlePanelOpen = () => { showPuzzleMenu(); showHomeSubview('puzzle'); win
 /** 퍼즐 화면을 떠날 때: 진행 중인 타이머와 드래그 상태를 멈춘다. */
 function leavePuzzle() { puzzlePaint = null; stopPuzzleTimer() }
 $('#quiz-nonogram').addEventListener('click', puzzlePanelOpen)
-$('#puzzle-back').addEventListener('click', () => { leavePuzzle(); showHomeSubview('quiz') })
+$('#puzzle-back').addEventListener('click', () => { leavePuzzle(); showHomeSubview('games') })
 
 // ---- 요트 다이스 (퀴즈 도전) ----
 const YACHT_GAME_KEY = 'iinwha-jlpt.yacht-game.v1' // 진행 중인 게임: 나갔다 와도 이어서 한다
@@ -2651,7 +2660,7 @@ function recordYachtScoreNow() {
 }
 
 $('#quiz-yacht').addEventListener('click', openYacht)
-$('#yacht-back').addEventListener('click', () => showHomeSubview('quiz'))
+$('#yacht-back').addEventListener('click', () => showHomeSubview('games'))
 $('#yacht-roll').addEventListener('click', rollYachtDice)
 $('#yacht-record').addEventListener('click', recordYachtScoreNow)
 $('#yacht-new').addEventListener('click', () => {
@@ -2808,7 +2817,7 @@ function minesFlagCell(index: number, fromLongPress = false) {
 function openMines() { startMinesGame(minesLevel); showHomeSubview('mines'); window.scrollTo({ top: 0 }) }
 
 $('#quiz-mines').addEventListener('click', openMines)
-$('#mines-back').addEventListener('click', () => { stopMinesTimer(); showHomeSubview('quiz') })
+$('#mines-back').addEventListener('click', () => { stopMinesTimer(); showHomeSubview('games') })
 $('#mines-new').addEventListener('click', () => startMinesGame())
 $('#mines-levels').addEventListener('click', (event) => {
   const level = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-mines-level]')?.dataset.minesLevel as MinesLevel | undefined
@@ -2918,6 +2927,7 @@ $('#calendar-next').addEventListener('click', () => { calendarMonth = new Date(c
 $('#tile-quiz').addEventListener('click', () => showHomeSubview('quiz'))
 $('#tile-exam').addEventListener('click', () => showHomeSubview('exam'))
 $('#tile-stats').addEventListener('click', () => showHomeSubview('stats'))
+$('#tile-games').addEventListener('click', () => showHomeSubview('games'))
 $('#exam-start').addEventListener('click', () => { void startExam() })
 $('#tile-review').addEventListener('click', () => showHomeSubview('review'))
 $('#subview-back').addEventListener('click', goHome)
@@ -3010,7 +3020,7 @@ function renderExamPanel() {
   const left = examAttemptsLeft()
   $('#exam-attempts').textContent = examRunning ? '시험이 진행 중이에요.' : `오늘 남은 응시 횟수 ${left} / ${EXAM_DAILY_LIMIT}`
   ;($('#exam-start') as HTMLButtonElement).disabled = left <= 0 || examRunning
-  $('#exam-tile-copy').textContent = left > 0 ? `${EXAM_QUESTIONS}문제 · ${EXAM_MINUTES}분 · 오늘 ${left}회 남음` : '오늘 응시를 모두 마쳤어요'
+  $('#exam-tile-copy').textContent = left > 0 ? `오늘 ${left}회 남음` : '오늘 응시를 모두 마쳤어요'
   const chart = buildExamChart(examStore.records)
   $('#exam-chart').replaceChildren(...(chart ? [chart] : [Object.assign(document.createElement('p'), { className: 'exam-empty', textContent: '시험을 2번 이상 보면 점수 향상 그래프가 나타나요.' })]))
   const rows = examStore.records.slice().sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30)

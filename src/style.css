@@ -809,3 +809,7 @@ a.menu-option:hover{border-color:#9fbea3}
 :root[data-theme="dark"] .mines-cell.n5 { color: #e8a37b; } :root[data-theme="dark"] .mines-cell.n6 { color: #62cdc2; } :root[data-theme="dark"] .mines-cell.n7 { color: #e2e9e3; } :root[data-theme="dark"] .mines-cell.n8 { color: #a4b0a6; }
 :root[data-theme="dark"] .mines-message { color: #e2e9e3; }
 
+
+.tile-games .tile-icon{background:#e6f0e3;color:#3c7a4a}
+.tile-tobe .tile-icon{background:#eceeea;color:#9a9f97}
+.tile-tobe .tile-title{color:#9a9f97}
