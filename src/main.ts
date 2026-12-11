@@ -92,7 +92,7 @@ type TextSizeKind = keyof typeof TEXT_SIZES
 const JPOP_FONT_DEFAULT = 18 // 예전 고정값은 14px였다
 const VERB_POS = ['동사', '복합동사']
 const LEVEL_TITLES = ['이세계의 길 잃은 자', '히라가나 견습생', '낡은 두루마리 낭인', '한자 결계 해독가', '어휘의 요괴 사냥꾼', '비전의 서고 수호자', '언령술사 견습', '진언의 대음양사', '천년의 대현자', '언령의 수호신']
-const QUIZ_MODE_LABELS: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성', pattern1: '문형 퀴즈 1', pattern2: '문형 퀴즈 2', order: '어순 배열' }
+const QUIZ_MODE_LABELS: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성', pattern1: '문형 뜻 찾기', pattern2: '알맞은 문형 찾기', order: '어순 배열' }
 function quizModeLabel(mode: QuizMode) { return QUIZ_MODE_LABELS[mode] }
 const LEVEL_ACHIEVEMENTS = [5, 10, 15, 20, 25, 30]
 const QUIZ_ACHIEVEMENT_SCORES = [90, 95, 100]
@@ -141,18 +141,18 @@ root.innerHTML = `
         <section id="quiz-modes" class="menu-panel" hidden>
           <h2>퀴즈 종류를 골라주세요</h2>
           <div class="menu-options">
-            <button id="quiz-meaning" class="menu-option" type="button"><span>あ → 가</span><strong>뜻 고르기</strong><small id="quiz-meaning-count">20문제 · 일본어 단어의 뜻 찾기</small></button>
-            <button id="quiz-word" class="menu-option" type="button"><span>가 → あ</span><strong>단어 고르기</strong><small id="quiz-word-count">20문제 · 뜻에 맞는 일본어 찾기</small></button>
-            <button id="quiz-listening" class="menu-option" type="button"><span>♫</span><strong>듣기 퀴즈</strong><small id="quiz-listening-count">20문제 · 발음을 듣고 뜻 찾기</small></button>
-            <button id="quiz-kanji-reading" class="menu-option" type="button"><span>漢→あ</span><strong>한자 읽기</strong><small id="quiz-kanjiReading-count">20문제 · 한자를 읽는 방법 찾기</small></button>
-            <button id="quiz-kanji-writing" class="menu-option" type="button"><span>あ→漢</span><strong>표기 공략</strong><small id="quiz-kanjiWriting-count">20문제 · 요미가나에 맞는 한자 찾기</small></button>
-            <button id="quiz-context" class="menu-option" type="button"><span>▢</span><strong>문맥구성</strong><small id="quiz-context-count">20문제 · 예문에 알맞은 단어 넣기</small></button>
-            <button id="quiz-pattern1" class="menu-option" type="button"><span>文→가</span><strong>문형 퀴즈 1</strong><small id="quiz-pattern1-count">20문제 · 문형의 뜻 찾기</small></button>
-            <button id="quiz-pattern2" class="menu-option" type="button"><span>▢</span><strong>문형 퀴즈 2</strong><small id="quiz-pattern2-count">20문제 · 예문 빈칸에 알맞은 문형</small></button>
-            <button id="quiz-order" class="menu-option" type="button"><span>★</span><strong>어순 배열</strong><small id="quiz-order-count">20문제 · 연속 4어절 중 ★ 자리 찾기</small></button>
-            <button id="quiz-nonogram" class="menu-option" type="button"><span>▦</span><strong>네모네모로직</strong><small>퍼즐 · 빨리 풀수록 랭킹 상승</small></button>
-            <button id="quiz-yacht" class="menu-option" type="button"><span>🎲</span><strong>요트 다이스</strong><small>솔로 · 12라운드 최고점 도전</small></button>
-            <button id="quiz-mines" class="menu-option" type="button"><span>💣</span><strong>지뢰찾기</strong><small>빨리 찾을수록 랭킹 상승</small></button>
+            <button id="quiz-meaning" class="menu-option" type="button"><span>あ → 가</span><strong>뜻 고르기</strong></button>
+            <button id="quiz-word" class="menu-option" type="button"><span>가 → あ</span><strong>단어 고르기</strong></button>
+            <button id="quiz-listening" class="menu-option" type="button"><span>♫</span><strong>듣기 퀴즈</strong></button>
+            <button id="quiz-kanji-reading" class="menu-option" type="button"><span>漢→あ</span><strong>한자 읽기</strong></button>
+            <button id="quiz-kanji-writing" class="menu-option" type="button"><span>あ→漢</span><strong>표기 공략</strong></button>
+            <button id="quiz-context" class="menu-option" type="button"><span>▢</span><strong>문맥구성</strong></button>
+            <button id="quiz-pattern1" class="menu-option" type="button"><span>文→가</span><strong>문형 뜻 찾기</strong></button>
+            <button id="quiz-pattern2" class="menu-option" type="button"><span>▢</span><strong>알맞은 문형 찾기</strong></button>
+            <button id="quiz-order" class="menu-option" type="button"><span>★</span><strong>어순 배열</strong></button>
+            <button id="quiz-nonogram" class="menu-option" type="button"><span>▦</span><strong>네모네모로직</strong></button>
+            <button id="quiz-yacht" class="menu-option" type="button"><span>🎲</span><strong>요트 다이스</strong></button>
+            <button id="quiz-mines" class="menu-option" type="button"><span>💣</span><strong>지뢰찾기</strong></button>
           </div>
         </section>
         <section id="puzzle-panel" class="menu-panel puzzle-view" aria-labelledby="puzzle-title" hidden>
@@ -334,8 +334,8 @@ ${scriptViewHtml}
         <label class="setting-row"><span><strong>한자 읽기</strong></span><select data-quiz-count="kanjiReading" aria-label="한자 읽기 문제 수"></select></label>
         <label class="setting-row"><span><strong>표기 공략</strong></span><select data-quiz-count="kanjiWriting" aria-label="표기 공략 문제 수"></select></label>
         <label class="setting-row"><span><strong>문맥구성</strong></span><select data-quiz-count="context" aria-label="문맥구성 문제 수"></select></label>
-        <label class="setting-row"><span><strong>문형 퀴즈 1</strong></span><select data-quiz-count="pattern1" aria-label="문형 퀴즈 1 문제 수"></select></label>
-        <label class="setting-row"><span><strong>문형 퀴즈 2</strong></span><select data-quiz-count="pattern2" aria-label="문형 퀴즈 2 문제 수"></select></label>
+        <label class="setting-row"><span><strong>문형 뜻 찾기</strong></span><select data-quiz-count="pattern1" aria-label="문형 뜻 찾기 문제 수"></select></label>
+        <label class="setting-row"><span><strong>알맞은 문형 찾기</strong></span><select data-quiz-count="pattern2" aria-label="알맞은 문형 찾기 문제 수"></select></label>
         <label class="setting-row"><span><strong>어순 배열</strong></span><select data-quiz-count="order" aria-label="어순 배열 문제 수"></select></label>
       </section>
       <section class="settings-group backup-group"><h2>백업 · 복원</h2><p class="subtitle">학습 기록, 별점, 설정, 경험치·업적, 종합 테스트 점수, 스크립트까지 한 파일로 저장해요. 홈 화면 앱을 지우거나 기기를 바꾸기 전에 꼭 백업해 두세요.</p><p id="backup-last" class="backup-last"></p><div class="backup-actions"><button id="backup-export" class="story-primary-button" type="button">전체 백업 저장</button><button id="backup-import" class="story-secondary-button" type="button">백업 불러오기</button><input id="backup-file" type="file" accept="application/json,.json" hidden></div><p id="backup-status" class="subtitle" role="status"></p></section>
@@ -627,7 +627,6 @@ function loadUserSettings() {
   applyJpopFontSize()
   applyTextSizes()
   renderSettings()
-  updateQuizModeCounts()
   renderScopeOptions()
 }
 
@@ -639,18 +638,6 @@ function renderSettings() {
       return option
     }))
   }
-}
-
-function updateQuizModeCounts() {
-  $('#quiz-meaning-count').textContent = `${settings.quizCounts.meaning}문제 · 일본어 단어의 뜻 찾기`
-  $('#quiz-word-count').textContent = `${settings.quizCounts.word}문제 · 뜻에 맞는 일본어 찾기`
-  $('#quiz-listening-count').textContent = `${settings.quizCounts.listening}문제 · 발음을 듣고 뜻 찾기`
-  $('#quiz-kanjiReading-count').textContent = `${settings.quizCounts.kanjiReading}문제 · 한자가 포함된 단어의 읽기`
-  $('#quiz-kanjiWriting-count').textContent = `${settings.quizCounts.kanjiWriting}문제 · 요미가나에 맞는 표기`
-  $('#quiz-context-count').textContent = `${settings.quizCounts.context}문제 · 예문에 알맞은 단어`
-  $('#quiz-pattern1-count').textContent = `${settings.quizCounts.pattern1}문제 · 문형의 뜻 찾기`
-  $('#quiz-pattern2-count').textContent = `${settings.quizCounts.pattern2}문제 · 예문 빈칸에 알맞은 문형`
-  $('#quiz-order-count').textContent = `${settings.quizCounts.order}문제 · 연속 4어절 중 ★ 자리 찾기`
 }
 
 function scopeValue(word: Word, key: ScopeKey) {
@@ -1116,7 +1103,7 @@ function renderDashboard() {
     const count = document.createElement('strong'); count.textContent = `${item.count}개`; row.append(date, count); return row
   }) : [Object.assign(document.createElement('p'), { className: 'history-empty', textContent: '아직 학습 기록이 없어요.' })]))
   renderMonthlyCalendar()
-  const modeLabels: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성', pattern1: '문형 퀴즈 1', pattern2: '문형 퀴즈 2', order: '어순 배열' }
+  const modeLabels: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성', pattern1: '문형 뜻 찾기', pattern2: '알맞은 문형 찾기', order: '어순 배열' }
   const validHistory = quizHistory.slice().sort((a, b) => b.completedAt.localeCompare(a.completedAt))
   $('#dashboard-recent-quizzes').replaceChildren(...(validHistory.length ? validHistory.slice(0, 3).map((item) => {
     const row = document.createElement('div'); row.className = 'quiz-history-row'
@@ -1646,7 +1633,7 @@ function startStudy(mode: StudyMode = 'today') {
 
 function containsKanji(word: Word) { return /\p{Script=Han}/u.test(word.word) }
 
-/** 퀴즈 모드별로 출제할 수 있는 단어(문형) 목록. 문형 퀴즈 2는 예문에서 문형 위치를 찾은 문형만 나온다. */
+/** 퀴즈 모드별로 출제할 수 있는 단어(문형) 목록. 알맞은 문형 찾기는 예문에서 문형 위치를 찾은 문형만 나온다. */
 function quizPool(mode: QuizMode): Word[] {
   if (mode === 'order') return [] // 어순 배열은 예문을 직접 뽑는다(orderSentences)
   if (mode === 'pattern1') return getScopedPatterns()
@@ -1825,7 +1812,7 @@ function renderQuiz(announceListening = false) {
   if (!question) return
   const mode = question.mode ?? quizMode
   const exam = examMode && examRunning
-  const title: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성', pattern1: '문형 퀴즈 1', pattern2: '문형 퀴즈 2', order: '어순 배열' }
+  const title: Record<QuizMode, string> = { meaning: '뜻 고르기', word: '단어 고르기', listening: '듣기 퀴즈', kanjiReading: '한자 읽기', kanjiWriting: '표기 공략', context: '문맥구성', pattern1: '문형 뜻 찾기', pattern2: '알맞은 문형 찾기', order: '어순 배열' }
   $('#quiz-title').textContent = examMode ? '종합 테스트' : title[mode]
   const timer = $('#exam-timer'); timer.hidden = !exam; if (exam) updateExamTimer()
   $('#quiz-difficulty').toggleAttribute('hidden', mode !== 'context')
@@ -2987,7 +2974,7 @@ $('#setting-dark-mode').addEventListener('change', (event) => { settings.darkMod
 for (const select of document.querySelectorAll<HTMLSelectElement>('[data-quiz-count]')) {
   select.addEventListener('change', () => {
     settings.quizCounts[select.dataset.quizCount as QuizMode] = Number(select.value)
-    saveSettings(); updateQuizModeCounts()
+    saveSettings()
   })
 }
 function leaveStudy() {
