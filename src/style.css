@@ -862,3 +862,7 @@ a.menu-option:hover{border-color:#9fbea3}
 :root[data-theme="dark"] .ox-miss-list li{border-color:#344239;background:#202b24;color:#cdd7cf}
 :root[data-theme="dark"] .ox-result-rank{color:#f0c36b}
 @media (prefers-reduced-motion:reduce){.ox-penalty.is-show{animation:none}.ox-bar i,.ox-card{transition:none}}
+
+.example-jp.has-ruby{line-height:2.1}
+.example-jp ruby rt{font-size:.5em;font-weight:500;letter-spacing:0;color:var(--muted)}
+.example-word-highlight ruby rt{color:inherit;opacity:.8}

@@ -4,7 +4,7 @@ import type { GeneratedStory, StoryDifficulty, StoryGenerationRequest, StoryGenr
 import { loadStories, persistStories, toStoredStory } from './stories/story-storage'
 import type { StoredStory } from './stories/story-storage'
 import { initScriptView, scriptViewHtml } from './scripts/script-view'
-import { loadAsyncTokenizer } from './scripts/furigana'
+import { hasKanji, katakanaToHiragana, loadAsyncTokenizer } from './scripts/furigana'
 import { cleanSentence, makeOrderPuzzle, splitBunsetsu } from './quiz-order'
 import type { OrderPuzzle } from './quiz-order'
 import { YACHT_CATEGORIES, YACHT_ROLLS, YACHT_UPPER_BONUS_AT, YACHT_UPPER_BONUS, isYachtFinished, newYachtState, normalizeYachtState, recordYacht, rollYacht, scoreYacht, toggleHold, totalScore, upperBonus, upperTotal } from './yacht'
@@ -38,7 +38,7 @@ type StudyMode = 'today' | 'pattern' | 'review' | 'weak' | 'star'
 type OrderInfo = { puzzle: OrderPuzzle; meaning: string; sentence: string }
 type Question = { answer: Word; options: Word[]; example?: Example; order?: OrderInfo; mode?: QuizMode }
 type DailySession = { wordIds: number[]; completedIds: number[] }
-type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; darkMode: boolean; jpopFontSize: number; exampleFontSize: number; readingFontSize: number; listeningFontSize: number; quizCounts: Record<QuizMode, number> }
+type AppSettings = { autoPlayWord: boolean; autoShowExamples: boolean; showExampleReading: boolean; darkMode: boolean; jpopFontSize: number; exampleFontSize: number; readingFontSize: number; listeningFontSize: number; quizCounts: Record<QuizMode, number> }
 type QuizHistoryEntry = { id: string; mode: QuizMode; completedAt: string; score: number; total: number }
 type GameState = { totalXp: number; attendanceDays: string[]; wordMissionDays: string[]; quizMissionDays: string[]; patternMissionDays: string[]; quizAnswersByDay: Record<string, number>; achievements: Record<string, string> }
 type PatternData = { version?: number; patterns: Array<{ pattern: string; meaning: string; example: string; exampleKo: string; category: string; spans: number[][] | null }> }
@@ -106,7 +106,7 @@ const CATEGORY_ORDER: Record<string, string[]> = {
   '한끝 예상': ['명사', '동사', 'い형용사', 'な형용사', '접두어', '접미어', '복합동사', '부사', '외래어', '유의어'],
 }
 const QUIZ_MODES: QuizMode[] = ['meaning', 'word', 'listening', 'kanjiReading', 'kanjiWriting', 'context', 'pattern1', 'pattern2', 'order']
-const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false, darkMode: false, jpopFontSize: JPOP_FONT_DEFAULT, exampleFontSize: TEXT_SIZES.example.min, readingFontSize: TEXT_SIZES.reading.min, listeningFontSize: TEXT_SIZES.listening.min, quizCounts: { meaning: 20, word: 20, listening: 20, kanjiReading: 20, kanjiWriting: 20, context: 20, pattern1: 20, pattern2: 20, order: 20 } }
+const DEFAULT_SETTINGS: AppSettings = { autoPlayWord: true, autoShowExamples: false, showExampleReading: false, darkMode: false, jpopFontSize: JPOP_FONT_DEFAULT, exampleFontSize: TEXT_SIZES.example.min, readingFontSize: TEXT_SIZES.reading.min, listeningFontSize: TEXT_SIZES.listening.min, quizCounts: { meaning: 20, word: 20, listening: 20, kanjiReading: 20, kanjiWriting: 20, context: 20, pattern1: 20, pattern2: 20, order: 20 } }
 const root = document.querySelector<HTMLDivElement>('#app')!
 const openingNames = ['倉木麻衣', '天野愛', 'ベルダンディー']
 const openingName = openingNames[Math.floor(Math.random() * openingNames.length)]
@@ -347,6 +347,7 @@ ${scriptViewHtml}
       <section class="settings-group"><h2>단어 학습</h2>
         <label class="setting-row"><span><strong>단어 자동 재생</strong><small>학습 시작과 다음 단어에서 일본어 발음을 재생해요.</small></span><input id="setting-auto-play" type="checkbox" role="switch"></label>
         <label class="setting-row"><span><strong>예시 자동 보기</strong><small>각 단어 카드에서 예문을 자동으로 펼쳐요.</small></span><input id="setting-auto-examples" type="checkbox" role="switch"></label>
+        <label class="setting-row"><span><strong>예문 요미가나 표시</strong><small>모든 플래시카드(복습·문형 학습 포함)의 예문에서 한자 위에 읽기를 달아요.</small></span><input id="setting-example-reading" type="checkbox" role="switch"></label>
       </section>
       <section class="settings-group"><h2>JPOP 가사</h2>
         <label class="setting-row"><span><strong>가사 글꼴 크기</strong><small id="jpop-font-size-value"></small></span><input id="setting-jpop-font-size" class="range-input" type="range" min="${JPOP_FONT_MIN}" max="${JPOP_FONT_MAX}" step="1" aria-label="JPOP 가사 글꼴 크기"></label>
@@ -637,6 +638,7 @@ function loadUserSettings() {
     settings = {
       autoPlayWord: typeof saved.autoPlayWord === 'boolean' ? saved.autoPlayWord : DEFAULT_SETTINGS.autoPlayWord,
       autoShowExamples: typeof saved.autoShowExamples === 'boolean' ? saved.autoShowExamples : DEFAULT_SETTINGS.autoShowExamples,
+      showExampleReading: typeof saved.showExampleReading === 'boolean' ? saved.showExampleReading : DEFAULT_SETTINGS.showExampleReading,
       darkMode: typeof saved.darkMode === 'boolean' ? saved.darkMode : DEFAULT_SETTINGS.darkMode,
       jpopFontSize: clampJpopFontSize(saved.jpopFontSize),
       exampleFontSize: clampTextSize('example', saved.exampleFontSize),
@@ -652,6 +654,7 @@ function loadUserSettings() {
   const autoExamplesControl = $('#setting-auto-examples') as HTMLInputElement
   autoPlayControl.checked = settings.autoPlayWord
   autoExamplesControl.checked = settings.autoShowExamples
+  ;($('#setting-example-reading') as HTMLInputElement).checked = settings.showExampleReading
   ;($('#setting-dark-mode') as HTMLInputElement).checked = settings.darkMode
   applyTheme()
   applyJpopFontSize()
@@ -1570,21 +1573,67 @@ function speakableExample(text: string) {
   return hideReadingAnnotations(text).replace(/^\s*\[[^\]]*\]\s*/, '')
 }
 
-/** 예문을 그리면서 단어(문형은 계산해 둔 위치)를 강조한다. */
+type ReadingMark = { start: number; end: number; reading: string }
+
+/**
+ * 예문의 `표기(요미가나)` 주석을 떼어 낸 본문과, 요미가나를 달 자리(본문 기준 위치)를 돌려준다.
+ * 본문은 hideReadingAnnotations 와 같아서 문형의 강조 위치(spans)가 그대로 맞는다.
+ */
+function splitReadingAnnotations(raw: string, word: Word): { text: string; marks: ReadingMark[] } {
+  const marks: ReadingMark[] = []
+  let text = ''
+  let last = 0
+  const separators = /[\s、。！？「」『』（）()[\]]/
+  for (const match of raw.matchAll(/[（(]([ぁ-ゖァ-ヺー・]+)[）)]/g)) {
+    text += raw.slice(last, match.index)
+    last = match.index + match[0].length
+    const baseEnd = text.trimEnd().length
+    let baseStart = baseEnd
+    if (!isPattern(word) && word.word && text.slice(0, baseEnd).endsWith(word.word)) baseStart = baseEnd - word.word.length
+    else while (baseStart > 0 && !separators.test(text[baseStart - 1]) && baseEnd - baseStart <= 12) baseStart -= 1
+    const base = text.slice(baseStart, baseEnd)
+    // 한자가 없거나(あ・ア), 읽기가 표기와 같은 말은 요미가나를 달지 않는다. 너무 길게 잡힌 표기도 건너뛴다.
+    if (base && base.length <= 12 && hasKanji(base) && katakanaToHiragana(base) !== match[1]) marks.push({ start: baseStart, end: baseEnd, reading: match[1] })
+  }
+  return { text: text + raw.slice(last), marks }
+}
+
+/** 예문을 그리면서 단어(문형은 계산해 둔 위치)를 강조한다. 설정을 켜면 한자 위에 요미가나(ruby)를 단다. */
 function appendHighlightedExample(parent: HTMLElement, item: Example, word: Word) {
-  const text = hideReadingAnnotations(item.example)
+  const { text, marks } = settings.showExampleReading ? splitReadingAnnotations(item.example, word) : { text: hideReadingAnnotations(item.example), marks: [] as ReadingMark[] }
   const ranges: number[][] = []
   if (item.spans?.length) ranges.push(...item.spans)
   else if (!isPattern(word) && word.word) {
     for (let found = text.indexOf(word.word); found >= 0; found = text.indexOf(word.word, found + word.word.length)) ranges.push([found, found + word.word.length])
   }
-  let cursor = 0
-  for (const [start, end] of ranges) {
-    parent.append(document.createTextNode(text.slice(cursor, start)))
-    const highlighted = document.createElement('strong'); highlighted.className = 'example-word-highlight'; highlighted.textContent = text.slice(start, end); parent.append(highlighted)
-    cursor = end
+  parent.classList.toggle('has-ruby', marks.length > 0)
+  const highlighted = (start: number, end: number) => ranges.some(([from, to]) => from < end && to > start)
+  const emit = (start: number, end: number, reading?: string) => {
+    if (start >= end) return
+    const content = text.slice(start, end)
+    const strong = highlighted(start, end)
+    if (reading) {
+      const ruby = document.createElement('ruby')
+      ruby.append(document.createTextNode(content))
+      const rt = document.createElement('rt'); rt.textContent = reading; ruby.append(rt)
+      if (strong) { const wrap = document.createElement('strong'); wrap.className = 'example-word-highlight'; wrap.append(ruby); parent.append(wrap) } else parent.append(ruby)
+    } else if (strong) {
+      const mark = document.createElement('strong'); mark.className = 'example-word-highlight'; mark.textContent = content; parent.append(mark)
+    } else parent.append(document.createTextNode(content))
   }
-  parent.append(document.createTextNode(text.slice(cursor)))
+  // 요미가나가 달리는 말은 쪼개지 않고, 그 밖의 글자는 강조 범위를 경계로 나눠서 그린다.
+  const cuts = new Set<number>([0, text.length])
+  for (const [from, to] of ranges) { cuts.add(Math.max(0, from)); cuts.add(Math.min(text.length, to)) }
+  const sorted = [...cuts].sort((a, b) => a - b)
+  let cursor = 0
+  const plain = (limit: number) => { for (const cut of sorted) if (cut > cursor && cut <= limit) { emit(cursor, cut); cursor = cut } ; emit(cursor, limit); cursor = Math.max(cursor, limit) }
+  for (const mark of marks) {
+    if (mark.start < cursor) continue
+    plain(mark.start)
+    emit(mark.start, mark.end, mark.reading)
+    cursor = mark.end
+  }
+  plain(text.length)
 }
 
 function hideReadingAnnotations(text: string) {
@@ -3146,6 +3195,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-scope-a
   })
 }
 $('#setting-auto-play').addEventListener('change', (event) => { settings.autoPlayWord = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
+$('#setting-example-reading').addEventListener('change', (event) => { settings.showExampleReading = (event.currentTarget as HTMLInputElement).checked; saveSettings(); if (!study.hidden) renderCard() })
 $('#setting-auto-examples').addEventListener('change', (event) => { settings.autoShowExamples = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
 $('#setting-jpop-font-size').addEventListener('input', (event) => { settings.jpopFontSize = clampJpopFontSize(Number((event.currentTarget as HTMLInputElement).value)); saveSettings(); applyJpopFontSize() })
 for (const kind of Object.keys(TEXT_SIZES) as TextSizeKind[]) {
