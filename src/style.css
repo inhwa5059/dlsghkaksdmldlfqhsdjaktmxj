@@ -866,3 +866,31 @@ a.menu-option:hover{border-color:#9fbea3}
 .example-jp.has-ruby{line-height:2.1}
 .example-jp ruby rt{font-size:.5em;font-weight:500;letter-spacing:0;color:var(--muted)}
 .example-word-highlight ruby rt{color:inherit;opacity:.8}
+
+/* ---- 롤 오어 버스트 ---- */
+.rb-view .subtitle b{color:#b3392c}
+.rb-scoreboard{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.rb-scoreboard div{padding:9px 4px;border:1px solid #e3e9df;border-radius:12px;background:rgba(255,255,255,.8);text-align:center}
+.rb-scoreboard small{display:block;color:#81867d;font-size:11px}
+.rb-scoreboard strong{font-size:20px;font-variant-numeric:tabular-nums}
+.rb-bust{margin:0 0 14px;padding:11px 12px;border:1.5px dashed #cfdccf;border-radius:14px;color:#81867d;font-size:13px;text-align:center}
+.rb-bust.is-set{border-style:solid;border-color:#e3b2aa;background:#fdf0ee;color:#b3392c;font-size:15px}
+.rb-bust b{font-size:26px;margin:0 4px}
+.rb-bust small{display:block;margin-top:2px;color:#a9675e;font-size:12px}
+.rb-dice{display:grid;grid-template-columns:repeat(2,96px);justify-content:center;gap:16px;margin:4px 0 10px}
+.rb-die{cursor:default}
+.rb-message{min-height:2.6em;margin:6px 0 0;color:var(--ink);font-size:15px;font-weight:700;line-height:1.5;text-align:center}
+.rb-message.is-bust{color:#b3392c}
+.rb-actions{display:grid;gap:0}
+.rb-actions .yacht-roll{margin-top:12px}
+.rb-actions .yacht-record[hidden]{display:none}
+.rb-history{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 0;padding:0;list-style:none}
+.rb-history li{padding:5px 9px;border-radius:999px;font-size:12px;font-weight:700}
+.rb-history .is-bank{background:#e4f1e1;color:#2f6b43}
+.rb-history .is-bust{background:#fbe3df;color:#b3392c}
+:root[data-theme="dark"] .rb-scoreboard div{border-color:#344239;background:#202b24}
+:root[data-theme="dark"] .rb-bust.is-set{border-color:#7a3a33;background:#3d2522;color:#ffb3a8}
+:root[data-theme="dark"] .rb-bust small{color:#e0a79e}
+:root[data-theme="dark"] .rb-message.is-bust,:root[data-theme="dark"] .rb-view .subtitle b{color:#ff9d90}
+:root[data-theme="dark"] .rb-history .is-bank{background:#1f3a2a;color:#9fd8b5}
+:root[data-theme="dark"] .rb-history .is-bust{background:#4a2622;color:#ffb3a8}

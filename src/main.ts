@@ -13,6 +13,8 @@ import { MINES_LEVELS, chordCell, flagsPlaced, newMinesGame, openCell as openMin
 import type { MinesGame, MinesLevel } from './mines'
 import { OX_MIN_WORDS, OX_PENALTY_SECONDS, OX_RECORD_KEY, OX_SECONDS, addOxRecord, answerOx, isOxOver, makeOxQuestion, newOxSession, normalizeOxRecords, oxAccuracy, remainingMs, shuffleWords } from './ox-quiz'
 import type { OxQuestion, OxRecord, OxSession, OxWord } from './ox-quiz'
+import { RB_RECORD_KEY, RB_ROUNDS, addRbRecord, bankRb, canBank, canRoll, newRbState, nextRoundRb, normalizeRbRecords, rollRb, sumWays } from './roll-or-bust'
+import type { RbRecord, RbState } from './roll-or-bust'
 import { LAST_BACKUP_KEY, createFullBackup, parseFullBackup, restoreFullBackup } from './backup'
 import { EXAM_DAILY_LIMIT, EXAM_KEY, EXAM_MINUTES, EXAM_QUESTIONS, buildExamChart, emptyExamStore, formatExamDate, loadExamStore, saveExamStore } from './exam'
 import type { ExamStore } from './exam'
@@ -163,7 +165,30 @@ root.innerHTML = `
             <button id="quiz-nonogram" class="menu-option" type="button"><span>▦</span><strong>네모네모로직</strong></button>
             <button id="quiz-yacht" class="menu-option" type="button"><span>🎲</span><strong>요트 다이스</strong></button>
             <button id="quiz-mines" class="menu-option" type="button"><span>💣</span><strong>지뢰찾기</strong></button>
+            <button id="quiz-rollbust" class="menu-option" type="button"><span>💥</span><strong>롤 오어 버스트</strong></button>
           </div>
+        </section>
+        <section id="rollbust-panel" class="menu-panel rb-view" aria-labelledby="rb-title" hidden>
+          <button id="rb-back" class="back-button" type="button">← 게임/퍼즐</button>
+          <h2 id="rb-title">💥 롤 오어 버스트</h2>
+          <p class="subtitle">주사위 두 개를 굴려요. 첫 굴림의 합이 그 라운드의 <b>BUST 번호</b>가 되고, 이후 BUST 번호가 아닌 합은 점수가 돼요. BUST 번호가 나오면 이번 라운드 점수를 모두 잃으니, 적당할 때 <b>저장</b>하세요! (총 ${RB_ROUNDS}라운드)</p>
+          <div class="rb-scoreboard">
+            <div><small>라운드</small><strong id="rb-round">1 / ${RB_ROUNDS}</strong></div>
+            <div><small>이번 라운드</small><strong id="rb-round-score">0</strong></div>
+            <div><small>총점</small><strong id="rb-total">0</strong></div>
+          </div>
+          <div id="rb-bust" class="rb-bust"></div>
+          <div id="rb-dice" class="rb-dice" role="group" aria-label="주사위"></div>
+          <p id="rb-message" class="rb-message" aria-live="polite"></p>
+          <div class="rb-actions">
+            <button id="rb-roll" class="yacht-roll" type="button"></button>
+            <button id="rb-bank" class="yacht-record" type="button">저장하기</button>
+          </div>
+          <ol id="rb-history" class="rb-history"></ol>
+          <div id="rb-result" class="yacht-result" hidden></div>
+          <button id="rb-new" class="puzzle-ranking-open" type="button">새 게임</button>
+          <h3 class="yacht-records-title">🏆 내 최고 기록</h3>
+          <ol id="rb-record-list" class="puzzle-rank-list"></ol>
         </section>
         <section id="ox-panel" class="menu-panel ox-view" aria-labelledby="ox-title" hidden>
           <button id="ox-back" class="back-button" type="button">← 퀴즈 선택</button>
@@ -399,6 +424,7 @@ const puzzlePanel = $('#puzzle-panel')
 const yachtPanel = $('#yacht-panel')
 const minesPanel = $('#mines-panel')
 const oxPanel = $('#ox-panel')
+const rbPanel = $('#rollbust-panel')
 const examPanel = $('#exam-panel')
 const reviewModes = $('#review-modes')
 const dailyCalendarGrid = $('#daily-calendar-grid') as HTMLDivElement
@@ -1461,7 +1487,7 @@ function renderMonthlyCalendar() {
   dailyCalendarGrid.replaceChildren(...blanks, ...cells)
 }
 
-function showHomeSubview(view: 'quiz' | 'games' | 'review' | 'listening' | 'exam' | 'stats' | 'puzzle' | 'yacht' | 'mines' | 'ox') {
+function showHomeSubview(view: 'quiz' | 'games' | 'review' | 'listening' | 'exam' | 'stats' | 'puzzle' | 'yacht' | 'mines' | 'ox' | 'rollbust') {
   homeMenu.hidden = true
   homeGoal.hidden = true
   jlptDday.hidden = true
@@ -1473,8 +1499,9 @@ function showHomeSubview(view: 'quiz' | 'games' | 'review' | 'listening' | 'exam
   yachtPanel.hidden = view !== 'yacht'
   minesPanel.hidden = view !== 'mines'
   oxPanel.hidden = view !== 'ox'
+  rbPanel.hidden = view !== 'rollbust'
   if (view !== 'ox') stopOxTimer()
-  $('#subview-back').hidden = view === 'puzzle' || view === 'yacht' || view === 'mines' || view === 'ox' // 게임 화면은 자체 '← 게임/퍼즐' 버튼을 쓴다
+  $('#subview-back').hidden = view === 'puzzle' || view === 'yacht' || view === 'mines' || view === 'ox' || view === 'rollbust' // 게임 화면은 자체 '← 게임/퍼즐' 버튼을 쓴다
   reviewModes.hidden = view !== 'review'
   listeningModes.hidden = view !== 'listening'
   examPanel.hidden = view !== 'exam'
@@ -2284,7 +2311,7 @@ function showListeningMenu() { goHome(); showHomeSubview('listening') }
 
 function goHome() {
   home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; achievementsView.hidden = true; scripts.stop()
-  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; gameModes.hidden = true; oxPanel.hidden = true; stopOxTimer(); puzzlePanel.hidden = true; yachtPanel.hidden = true; minesPanel.hidden = true; leavePuzzle(); stopMinesTimer(); reviewModes.hidden = true; listeningModes.hidden = true; examPanel.hidden = true
+  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; gameModes.hidden = true; oxPanel.hidden = true; rbPanel.hidden = true; stopOxTimer(); puzzlePanel.hidden = true; yachtPanel.hidden = true; minesPanel.hidden = true; leavePuzzle(); stopMinesTimer(); reviewModes.hidden = true; listeningModes.hidden = true; examPanel.hidden = true
   homeGoal.hidden = false; jlptDday.hidden = false; learningDashboard.hidden = true
   setActiveNav('nav-home')
   const now = new Date(); calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1)
@@ -3070,6 +3097,123 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'ArrowRight') { event.preventDefault(); answerOxChoice(true) }
   else if (event.key === 'ArrowLeft') { event.preventDefault(); answerOxChoice(false) }
 })
+
+// ---- 롤 오어 버스트 (게임/퍼즐) ----
+let rbState: RbState = newRbState()
+let rbRolling = false
+let rbRollTimer: number | null = null
+
+function loadRbRecords(): RbRecord[] {
+  try { return normalizeRbRecords(JSON.parse(localStorage.getItem(RB_RECORD_KEY) ?? '[]')) } catch { return [] }
+}
+function saveRbRecords(list: RbRecord[]) {
+  try { localStorage.setItem(RB_RECORD_KEY, JSON.stringify(list)) } catch { /* 이번 기록만 저장하지 못한다. */ }
+}
+function renderRbRecords() {
+  const list = loadRbRecords()
+  $('#rb-record-list').replaceChildren(...(list.length ? list.map((item, index) => {
+    const li = document.createElement('li')
+    const date = new Date(item.at)
+    const when = Number.isNaN(date.getTime()) ? '' : `${date.getMonth() + 1}/${date.getDate()}`
+    li.innerHTML = `<span class="rank-n">${index + 1}</span><span class="rank-time">${item.score}점</span><span class="rank-date">${when}</span>`
+    return li
+  }) : [Object.assign(document.createElement('li'), { className: 'rank-empty', textContent: '아직 기록이 없어요.' })]))
+}
+function drawRbDie(value: number | null): HTMLElement {
+  const die = document.createElement('div')
+  die.className = `yacht-die rb-die${value === null ? ' is-blank' : ''}${rbRolling ? ' is-rolling' : ''}`
+  if (value !== null) {
+    const pips = PIP_CELLS[value]
+    for (let cell = 0; cell < 9; cell += 1) die.append(Object.assign(document.createElement('i'), { className: pips.includes(cell) ? 'pip' : '' }))
+  }
+  return die
+}
+function renderRollBust() {
+  const state = rbState
+  $('#rb-round').textContent = `${state.round} / ${RB_ROUNDS}`
+  $('#rb-round-score').textContent = String(state.roundScore)
+  $('#rb-total').textContent = String(state.total)
+  const bust = $('#rb-bust')
+  if (state.bustNumber === null) bust.textContent = '첫 굴림의 합이 이번 라운드의 BUST 번호가 돼요.'
+  else {
+    const ways = sumWays(state.bustNumber)
+    bust.innerHTML = `BUST 번호 <b>${state.bustNumber}</b><small>이 합이 나오면 BUST · 확률 ${ways}/36 (${Math.round((ways / 36) * 100)}%)</small>`
+  }
+  bust.classList.toggle('is-set', state.bustNumber !== null)
+  $('#rb-dice').replaceChildren(drawRbDie(state.dice ? state.dice[0] : null), drawRbDie(state.dice ? state.dice[1] : null))
+  const sum = state.dice ? state.dice[0] + state.dice[1] : 0
+  const last = state.results[state.results.length - 1]
+  let message = '주사위를 굴려 BUST 번호를 정하세요.'
+  if (state.phase === 'play' && state.rolls === 0) message = `합 ${sum}! 이 숫자가 이번 라운드의 BUST 번호예요. 계속 굴려 점수를 모으세요.`
+  else if (state.phase === 'play') message = `합 ${sum} → +${sum}점! 더 굴릴까요, 저장할까요?`
+  else if (state.phase === 'busted' || (state.phase === 'over' && last?.outcome === 'bust')) message = `💥 BUST! 합 ${sum}이 나와 이번 라운드 점수 ${last?.lost ?? 0}점을 잃었어요.`
+  else if (state.phase === 'banked' || (state.phase === 'over' && last?.outcome === 'bank')) message = `✅ ${last?.points ?? 0}점을 저장했어요.`
+  $('#rb-message').textContent = message
+  $('#rb-message').classList.toggle('is-bust', last?.outcome === 'bust' && (state.phase === 'busted' || state.phase === 'over'))
+  const roll = $('#rb-roll') as HTMLButtonElement
+  const bank = $('#rb-bank') as HTMLButtonElement
+  roll.textContent = state.phase === 'start' ? '🎲 굴려서 BUST 번호 정하기' : state.phase === 'play' ? '🎲 한 번 더 굴리기' : state.phase === 'over' ? '게임 끝' : `다음 라운드 (${state.round + 1}/${RB_ROUNDS})`
+  roll.disabled = rbRolling || state.phase === 'over'
+  bank.hidden = !(state.phase === 'play')
+  bank.disabled = rbRolling || !canBank(state)
+  bank.textContent = canBank(state) ? `저장하기 (+${state.roundScore}점)` : '저장하기'
+  $('#rb-history').replaceChildren(...state.results.map((result) => {
+    const li = document.createElement('li')
+    li.className = result.outcome === 'bust' ? 'is-bust' : 'is-bank'
+    li.textContent = result.outcome === 'bust' ? `${result.round}R 💥 BUST ${result.bustNumber} (-${result.lost})` : `${result.round}R ✅ +${result.points}`
+    return li
+  }))
+  const result = $('#rb-result')
+  if (state.phase === 'over') {
+    const added = rbRecorded
+    result.hidden = false
+    result.replaceChildren(Object.assign(document.createElement('strong'), { textContent: `최종 점수 ${state.total}점` }), document.createElement('br'), document.createTextNode(added?.rank ? `🏆 내 기록 ${added.rank}위!` : state.total === 0 ? '이번엔 점수를 못 모았어요.' : `${RB_ROUNDS}라운드 완료!`))
+  } else result.hidden = true
+}
+let rbRecorded: { rank: number | null } | null = null
+function openRollBust() {
+  rbState = newRbState(); rbRecorded = null; rbRolling = false
+  renderRbRecords(); renderRollBust()
+  showHomeSubview('rollbust')
+  window.scrollTo({ top: 0 })
+}
+function rbRollAction() {
+  if (rbRolling) return
+  if (rbState.phase === 'busted' || rbState.phase === 'banked') { rbState = nextRoundRb(rbState) ?? rbState; renderRollBust(); return }
+  if (!canRoll(rbState)) return
+  const next = rollRb(rbState)
+  if (!next) return
+  rbRolling = true
+  renderRollBust() // 굴러가는 동안 흔들림만 보여 준다 (이전 눈을 잠깐 그대로 두고 흔든다)
+  if (rbRollTimer !== null) window.clearTimeout(rbRollTimer)
+  rbRollTimer = window.setTimeout(() => {
+    rbRolling = false; rbRollTimer = null
+    rbState = next
+    finishRbIfOver()
+    renderRollBust()
+  }, 450)
+}
+function finishRbIfOver() {
+  if (rbState.phase !== 'over' || rbRecorded) return
+  if (rbState.total > 0) {
+    const added = addRbRecord(loadRbRecords(), { score: rbState.total, at: new Date().toISOString() })
+    saveRbRecords(added.list)
+    rbRecorded = { rank: added.rank }
+  } else rbRecorded = { rank: null }
+  renderRbRecords()
+}
+$('#quiz-rollbust').addEventListener('click', openRollBust)
+$('#rb-back').addEventListener('click', () => { if (rbRollTimer !== null) window.clearTimeout(rbRollTimer); rbRolling = false; showHomeSubview('games') })
+$('#rb-roll').addEventListener('click', rbRollAction)
+$('#rb-bank').addEventListener('click', () => {
+  if (rbRolling) return
+  const next = bankRb(rbState)
+  if (!next) return
+  rbState = next
+  finishRbIfOver()
+  renderRollBust()
+})
+$('#rb-new').addEventListener('click', openRollBust)
 
 function openMines() { startMinesGame(minesLevel); showHomeSubview('mines'); window.scrollTo({ top: 0 }) }
 
