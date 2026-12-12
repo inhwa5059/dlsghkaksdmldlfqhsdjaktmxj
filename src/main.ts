@@ -4,7 +4,7 @@ import type { GeneratedStory, StoryDifficulty, StoryGenerationRequest, StoryGenr
 import { loadStories, persistStories, toStoredStory } from './stories/story-storage'
 import type { StoredStory } from './stories/story-storage'
 import { initScriptView, scriptViewHtml } from './scripts/script-view'
-import { hasKanji, katakanaToHiragana, loadAsyncTokenizer } from './scripts/furigana'
+import { buildRubyMarkupAsync, hasKanji, katakanaToHiragana, loadAsyncTokenizer, parseRuby } from './scripts/furigana'
 import { cleanSentence, makeOrderPuzzle, splitBunsetsu } from './quiz-order'
 import type { OrderPuzzle } from './quiz-order'
 import { YACHT_CATEGORIES, YACHT_ROLLS, YACHT_UPPER_BONUS_AT, YACHT_UPPER_BONUS, isYachtFinished, newYachtState, normalizeYachtState, recordYacht, rollYacht, scoreYacht, toggleHold, totalScore, upperBonus, upperTotal } from './yacht'
@@ -347,7 +347,7 @@ ${scriptViewHtml}
       <section class="settings-group"><h2>단어 학습</h2>
         <label class="setting-row"><span><strong>단어 자동 재생</strong><small>학습 시작과 다음 단어에서 일본어 발음을 재생해요.</small></span><input id="setting-auto-play" type="checkbox" role="switch"></label>
         <label class="setting-row"><span><strong>예시 자동 보기</strong><small>각 단어 카드에서 예문을 자동으로 펼쳐요.</small></span><input id="setting-auto-examples" type="checkbox" role="switch"></label>
-        <label class="setting-row"><span><strong>예문 요미가나 표시</strong><small>모든 플래시카드(복습·문형 학습 포함)의 예문에서 한자 위에 읽기를 달아요.</small></span><input id="setting-example-reading" type="checkbox" role="switch"></label>
+        <label class="setting-row"><span><strong>예문 요미가나 표시</strong><small>모든 플래시카드(복습·문형 학습 포함)의 예문 전체에서 한자 위에 읽기를 달아요. 처음 켤 때는 분석 사전을 내려받느라 잠시 걸려요.</small></span><input id="setting-example-reading" type="checkbox" role="switch"></label>
       </section>
       <section class="settings-group"><h2>JPOP 가사</h2>
         <label class="setting-row"><span><strong>가사 글꼴 크기</strong><small id="jpop-font-size-value"></small></span><input id="setting-jpop-font-size" class="range-input" type="range" min="${JPOP_FONT_MIN}" max="${JPOP_FONT_MAX}" step="1" aria-label="JPOP 가사 글꼴 크기"></label>
@@ -655,6 +655,7 @@ function loadUserSettings() {
   autoPlayControl.checked = settings.autoPlayWord
   autoExamplesControl.checked = settings.autoShowExamples
   ;($('#setting-example-reading') as HTMLInputElement).checked = settings.showExampleReading
+  if (settings.showExampleReading) void loadAsyncTokenizer().catch(() => {}) // 분석 사전을 미리 준비해 둔다
   ;($('#setting-dark-mode') as HTMLInputElement).checked = settings.darkMode
   applyTheme()
   applyJpopFontSize()
@@ -1528,6 +1529,7 @@ function renderCard() {
     const li = document.createElement('li')
     const jp = document.createElement('p'); jp.className = 'example-jp'
     appendHighlightedExample(jp, item, word)
+    upgradeExampleReading(jp, item, word)
     const actions = document.createElement('div'); actions.className = 'example-actions'
     const speak = document.createElement('button'); speak.type = 'button'; speak.className = 'example-action'; speak.textContent = '🔊 읽기'
     speak.addEventListener('click', () => speakJapaneseText(speakableExample(item.example)))
@@ -1599,13 +1601,14 @@ function splitReadingAnnotations(raw: string, word: Word): { text: string; marks
 }
 
 /** 예문을 그리면서 단어(문형은 계산해 둔 위치)를 강조한다. 설정을 켜면 한자 위에 요미가나(ruby)를 단다. */
-function appendHighlightedExample(parent: HTMLElement, item: Example, word: Word) {
-  const { text, marks } = settings.showExampleReading ? splitReadingAnnotations(item.example, word) : { text: hideReadingAnnotations(item.example), marks: [] as ReadingMark[] }
+function appendHighlightedExample(parent: HTMLElement, item: Example, word: Word, fullMarks?: ReadingMark[]) {
+  const { text, marks: dataMarks } = settings.showExampleReading ? splitReadingAnnotations(item.example, word) : { text: hideReadingAnnotations(item.example), marks: [] as ReadingMark[] }
   const ranges: number[][] = []
   if (item.spans?.length) ranges.push(...item.spans)
   else if (!isPattern(word) && word.word) {
     for (let found = text.indexOf(word.word); found >= 0; found = text.indexOf(word.word, found + word.word.length)) ranges.push([found, found + word.word.length])
   }
+  const marks = fullMarks ?? dataMarks
   parent.classList.toggle('has-ruby', marks.length > 0)
   const highlighted = (start: number, end: number) => ranges.some(([from, to]) => from < end && to > start)
   const emit = (start: number, end: number, reading?: string) => {
@@ -1634,6 +1637,37 @@ function appendHighlightedExample(parent: HTMLElement, item: Example, word: Word
     cursor = mark.end
   }
   plain(text.length)
+}
+
+const exampleRubyCache = new Map<string, ReadingMark[]>() // 예문 본문 → 요미가나 자리 (본문 기준 위치)
+
+/** 형태소 분석으로 예문 전체의 한자에 요미가나를 단다. 분석기를 못 불러오거나 결과가 어긋나면 null (데이터의 요미가나만 쓴다). */
+async function fullExampleMarks(text: string): Promise<ReadingMark[] | null> {
+  const prefix = /^\s*\[[^\]]*\]\s*/.exec(text)?.[0] ?? '' // 앞의 [일상 생활] 같은 분류 표시는 분석하지 않는다
+  const body = text.slice(prefix.length)
+  if (!hasKanji(body)) return []
+  let marks = exampleRubyCache.get(body)
+  if (!marks) {
+    try {
+      const segments = parseRuby(await buildRubyMarkupAsync(body, await loadAsyncTokenizer()))
+      marks = []
+      let position = 0
+      for (const segment of segments) { const end = position + segment.text.length; if (segment.ruby) marks.push({ start: position, end, reading: segment.ruby }); position = end }
+    } catch { return null }
+    if (marks.length === 0) return null // 분석 결과가 문장과 어긋나 표기가 빠진 경우
+    exampleRubyCache.set(body, marks)
+  }
+  return marks.map((mark) => ({ ...mark, start: mark.start + prefix.length, end: mark.end + prefix.length }))
+}
+
+/** 설정이 켜져 있으면 먼저 데이터의 요미가나로 그려 두고, 분석이 끝나면 예문 전체에 요미가나를 단 모습으로 바꾼다. */
+function upgradeExampleReading(parent: HTMLElement, item: Example, word: Word) {
+  if (!settings.showExampleReading) return
+  void fullExampleMarks(hideReadingAnnotations(item.example)).then((marks) => {
+    if (!marks || !parent.isConnected || !settings.showExampleReading) return
+    parent.replaceChildren()
+    appendHighlightedExample(parent, item, word, marks)
+  })
 }
 
 function hideReadingAnnotations(text: string) {
@@ -3195,7 +3229,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-scope-a
   })
 }
 $('#setting-auto-play').addEventListener('change', (event) => { settings.autoPlayWord = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
-$('#setting-example-reading').addEventListener('change', (event) => { settings.showExampleReading = (event.currentTarget as HTMLInputElement).checked; saveSettings(); if (!study.hidden) renderCard() })
+$('#setting-example-reading').addEventListener('change', (event) => { settings.showExampleReading = (event.currentTarget as HTMLInputElement).checked; saveSettings(); if (settings.showExampleReading) void loadAsyncTokenizer().catch(() => {}); if (!study.hidden) renderCard() })
 $('#setting-auto-examples').addEventListener('change', (event) => { settings.autoShowExamples = (event.currentTarget as HTMLInputElement).checked; saveSettings() })
 $('#setting-jpop-font-size').addEventListener('input', (event) => { settings.jpopFontSize = clampJpopFontSize(Number((event.currentTarget as HTMLInputElement).value)); saveSettings(); applyJpopFontSize() })
 for (const kind of Object.keys(TEXT_SIZES) as TextSizeKind[]) {
