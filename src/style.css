@@ -869,7 +869,7 @@ a.menu-option:hover{border-color:#9fbea3}
 
 /* ---- 롤 오어 버스트 ---- */
 .rb-view .subtitle b{color:#b3392c}
-.rb-scoreboard{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.rb-scoreboard{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0 8px}
 .rb-scoreboard div{padding:9px 4px;border:1px solid #e3e9df;border-radius:12px;background:rgba(255,255,255,.8);text-align:center}
 .rb-scoreboard small{display:block;color:#81867d;font-size:11px}
 .rb-scoreboard strong{font-size:20px;font-variant-numeric:tabular-nums}
@@ -894,3 +894,16 @@ a.menu-option:hover{border-color:#9fbea3}
 :root[data-theme="dark"] .rb-message.is-bust,:root[data-theme="dark"] .rb-view .subtitle b{color:#ff9d90}
 :root[data-theme="dark"] .rb-history .is-bank{background:#1f3a2a;color:#9fd8b5}
 :root[data-theme="dark"] .rb-history .is-bust{background:#4a2622;color:#ffb3a8}
+
+.rb-vs-tag{margin-left:4px;padding:2px 8px;border-radius:999px;background:#e6ecff;color:#3a56b0;font-size:12px;font-weight:800;vertical-align:middle}
+.rb-scoreboard .is-me{border-color:#b9d4bd}
+.rb-scoreboard .is-ai{border-color:#c7d0f0}
+.rb-turn{margin:0 0 8px;font-size:14px;font-weight:800;text-align:center}
+.rb-turn.is-me{color:var(--green)}
+.rb-turn.is-ai{color:#3a56b0}
+.rb-plan{margin:-4px 0 10px;padding:8px 10px;border-radius:12px;background:#eef1fc;color:#3a56b0;font-size:12px;font-weight:700;line-height:1.5;text-align:center}
+.rb-plan[hidden]{display:none}
+.rb-versus{margin-left:6px;color:#81867d;font-size:12px;font-weight:600}
+:root[data-theme="dark"] .rb-vs-tag{background:#27304f;color:#aebdf5}
+:root[data-theme="dark"] .rb-plan{background:#252c45;color:#aebdf5}
+:root[data-theme="dark"] .rb-turn.is-ai{color:#aebdf5}

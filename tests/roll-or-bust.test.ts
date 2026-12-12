@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { RB_RECORD_LIMIT, RB_ROUNDS, addRbRecord, bankRb, canBank, canRoll, isRbOver, newRbState, nextRoundRb, normalizeRbRecords, rollDie, rollRb, sumWays } from '../src/roll-or-bust.ts'
+import { AI_ADJUST_MAX, AI_ADJUST_MIN, RB_RECORD_LIMIT, RB_ROUNDS, addRbRecord, aiAdjust, aiBaseRolls, aiPlan, aiShouldBank, bankRb, canBank, canRoll, isRbOver, newRbState, nextRoundRb, normalizeRbRecords, normalizeRbVersus, rbOutcome, rollDie, rollRb, sumWays } from '../src/roll-or-bust.ts'
 import type { RbState, Rng } from '../src/roll-or-bust.ts'
 
 // 주사위 눈을 차례로 돌려주는 가짜 난수 (눈 v는 (v - 0.5) / 6)
@@ -90,4 +90,46 @@ test('records keep the top ten, highest first, earlier first on ties', () => {
 test('normalizeRbRecords drops malformed saved data', () => {
   assert.deepEqual(normalizeRbRecords('x'), [])
   assert.deepEqual(normalizeRbRecords([{ score: 'a' }, null, { score: 5, at: 'z' }]), [{ score: 5, at: 'z' }])
+})
+
+test('AI plans more rolls for rarer bust numbers', () => {
+  assert.equal(aiBaseRolls(7), 5)
+  assert.ok(aiBaseRolls(5) > aiBaseRolls(6) && aiBaseRolls(6) > aiBaseRolls(7))
+  assert.ok(aiBaseRolls(2) >= aiBaseRolls(4) && aiBaseRolls(4) >= aiBaseRolls(5))
+  assert.equal(aiBaseRolls(12), aiBaseRolls(2))
+  assert.equal(aiBaseRolls(6), aiBaseRolls(8))
+  assert.ok(aiBaseRolls(2) <= 8 && aiBaseRolls(7) >= 1)
+})
+
+test('AI gets more aggressive as the player leads and more careful when it leads', () => {
+  assert.equal(aiAdjust(0), 0)
+  assert.equal(aiAdjust(9), 1)
+  assert.equal(aiAdjust(25), 3)
+  assert.equal(aiAdjust(-14), -1)
+  assert.equal(aiAdjust(500), AI_ADJUST_MAX)
+  assert.equal(aiAdjust(-500), AI_ADJUST_MIN)
+  const calm = aiPlan(7, -30).rolls
+  const even = aiPlan(7, 0).rolls
+  const behind = aiPlan(7, 30).rolls
+  assert.ok(calm < even && even < behind)
+  assert.deepEqual([aiPlan(7, 20).base, aiPlan(7, 20).adjust, aiPlan(7, 20).rolls], [5, 2, 7])
+  assert.equal(aiPlan(7, -500).rolls, 3)
+  assert.ok(aiPlan(2, 500).rolls <= 12 && aiPlan(7, -500).rolls >= 1)
+})
+
+test('AI banks once it has rolled its planned number of times', () => {
+  const plan = aiPlan(7, 0) // 5번
+  let state = roll(newRbState(), 3, 4) // bust 7
+  for (let i = 0; i < plan.rolls; i += 1) {
+    assert.equal(aiShouldBank(state, plan), false)
+    state = roll(state, 6, 6)
+  }
+  assert.equal(aiShouldBank(state, plan), true)
+  assert.equal(aiShouldBank(newRbState(), plan), false)
+})
+
+test('versus outcome and saved stats', () => {
+  assert.deepEqual([rbOutcome(10, 5), rbOutcome(5, 10), rbOutcome(7, 7)], ['win', 'loss', 'draw'])
+  assert.deepEqual(normalizeRbVersus({ win: 2, draw: -1, loss: 'x' }), { win: 2, draw: 0, loss: 0 })
+  assert.deepEqual(normalizeRbVersus(null), { win: 0, draw: 0, loss: 0 })
 })

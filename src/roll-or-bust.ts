@@ -7,6 +7,12 @@
 export const RB_ROUNDS = 5
 export const RB_RECORD_LIMIT = 10
 export const RB_RECORD_KEY = 'iinwha-jlpt.roll-or-bust-scores.v1'
+export const RB_VERSUS_KEY = 'iinwha-jlpt.roll-or-bust-versus.v1'
+export const AI_GAP_STEP = 10 // 점수 차 이만큼마다 AI가 굴리는 횟수가 1번씩 달라진다
+export const AI_ADJUST_MIN = -2
+export const AI_ADJUST_MAX = 4
+export const AI_BASE_MAX = 8
+export const AI_ROLLS_MAX = 12
 
 export type Rng = () => number
 export type RbPhase = 'start' | 'play' | 'busted' | 'banked' | 'over'
@@ -92,4 +98,48 @@ export function addRbRecord(list: RbRecord[], record: RbRecord): { list: RbRecor
 export function normalizeRbRecords(value: unknown): RbRecord[] {
   if (!Array.isArray(value)) return []
   return value.filter((item): item is RbRecord => !!item && Number.isFinite(item.score) && typeof item.at === 'string').sort(byScore).slice(0, RB_RECORD_LIMIT)
+}
+
+// ---- AI 상대 ----
+// AI는 라운드의 첫 굴림(BUST 번호)을 보고 이번 라운드에 몇 번 굴릴지 정한다.
+//  - 기본 횟수: BUST 번호가 잘 나오는 숫자(7 등)일수록 적게, 드문 숫자(2·12 등)일수록 많이 굴린다. (BUST 확률 p 일 때 약 (1-p)/p 번)
+//  - 보정: 플레이어가 앞설수록(점수 차가 클수록) 더 공격적으로 굴리고, AI가 앞서면 조심스럽게 굴린다.
+
+export type AiPlan = { bustNumber: number; gap: number; base: number; adjust: number; rolls: number }
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
+
+/** BUST 번호만 보고 정하는 기본 굴림 횟수. */
+export function aiBaseRolls(bustNumber: number): number {
+  const p = sumWays(bustNumber) / 36
+  if (p <= 0) return 1
+  return clamp(Math.round((1 - p) / p), 1, AI_BASE_MAX)
+}
+
+/** 점수 차(플레이어 총점 - AI 총점)에 따른 보정. 차가 클수록 더 굴린다. */
+export function aiAdjust(gap: number): number {
+  return clamp(Math.round(gap / AI_GAP_STEP), AI_ADJUST_MIN, AI_ADJUST_MAX)
+}
+
+export function aiPlan(bustNumber: number, gap: number): AiPlan {
+  const base = aiBaseRolls(bustNumber)
+  const adjust = aiAdjust(gap)
+  return { bustNumber, gap, base, adjust, rolls: clamp(base + adjust, 1, AI_ROLLS_MAX) }
+}
+
+/** 정한 횟수만큼 굴렸으면 저장한다. */
+export function aiShouldBank(state: RbState, plan: AiPlan): boolean {
+  return state.phase === 'play' && state.rolls >= plan.rolls && canBank(state)
+}
+
+export type RbVersus = { win: number; draw: number; loss: number }
+
+export function normalizeRbVersus(value: unknown): RbVersus {
+  const item = (value ?? {}) as Partial<RbVersus>
+  const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
+  return { win: count(item.win), draw: count(item.draw), loss: count(item.loss) }
+}
+
+export function rbOutcome(player: number, ai: number): 'win' | 'draw' | 'loss' {
+  return player > ai ? 'win' : player < ai ? 'loss' : 'draw'
 }

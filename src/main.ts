@@ -13,8 +13,8 @@ import { MINES_LEVELS, chordCell, flagsPlaced, newMinesGame, openCell as openMin
 import type { MinesGame, MinesLevel } from './mines'
 import { OX_MIN_WORDS, OX_PENALTY_SECONDS, OX_RECORD_KEY, OX_SECONDS, addOxRecord, answerOx, isOxOver, makeOxQuestion, newOxSession, normalizeOxRecords, oxAccuracy, remainingMs, shuffleWords } from './ox-quiz'
 import type { OxQuestion, OxRecord, OxSession, OxWord } from './ox-quiz'
-import { RB_RECORD_KEY, RB_ROUNDS, addRbRecord, bankRb, canBank, canRoll, newRbState, nextRoundRb, normalizeRbRecords, rollRb, sumWays } from './roll-or-bust'
-import type { RbRecord, RbState } from './roll-or-bust'
+import { RB_RECORD_KEY, RB_ROUNDS, RB_VERSUS_KEY, addRbRecord, aiPlan, aiShouldBank, bankRb, canBank, canRoll, newRbState, nextRoundRb, normalizeRbRecords, normalizeRbVersus, rbOutcome, rollRb, sumWays } from './roll-or-bust'
+import type { AiPlan, RbRecord, RbState, RbVersus } from './roll-or-bust'
 import { LAST_BACKUP_KEY, createFullBackup, parseFullBackup, restoreFullBackup } from './backup'
 import { EXAM_DAILY_LIMIT, EXAM_KEY, EXAM_MINUTES, EXAM_QUESTIONS, buildExamChart, emptyExamStore, formatExamDate, loadExamStore, saveExamStore } from './exam'
 import type { ExamStore } from './exam'
@@ -170,14 +170,17 @@ root.innerHTML = `
         </section>
         <section id="rollbust-panel" class="menu-panel rb-view" aria-labelledby="rb-title" hidden>
           <button id="rb-back" class="back-button" type="button">← 게임/퍼즐</button>
-          <h2 id="rb-title">💥 롤 오어 버스트</h2>
-          <p class="subtitle">주사위 두 개를 굴려요. 첫 굴림의 합이 그 라운드의 <b>BUST 번호</b>가 되고, 이후 BUST 번호가 아닌 합은 점수가 돼요. BUST 번호가 나오면 이번 라운드 점수를 모두 잃으니, 적당할 때 <b>저장</b>하세요! (총 ${RB_ROUNDS}라운드)</p>
+          <h2 id="rb-title">💥 롤 오어 버스트 <small class="rb-vs-tag">vs AI</small></h2>
+          <p class="subtitle">주사위 두 개를 굴려요. 첫 굴림의 합이 그 라운드의 <b>BUST 번호</b>가 되고, 이후 BUST 번호가 아닌 합은 점수가 돼요. BUST 번호가 나오면 이번 라운드 점수를 모두 잃으니 적당할 때 <b>저장</b>하세요! 나와 AI가 번갈아 ${RB_ROUNDS}라운드를 하고 총점이 높은 쪽이 이겨요.</p>
           <div class="rb-scoreboard">
             <div><small>라운드</small><strong id="rb-round">1 / ${RB_ROUNDS}</strong></div>
+            <div class="is-me"><small>나</small><strong id="rb-total">0</strong></div>
+            <div class="is-ai"><small>🤖 AI</small><strong id="rb-ai-total">0</strong></div>
             <div><small>이번 라운드</small><strong id="rb-round-score">0</strong></div>
-            <div><small>총점</small><strong id="rb-total">0</strong></div>
           </div>
+          <p id="rb-turn" class="rb-turn"></p>
           <div id="rb-bust" class="rb-bust"></div>
+          <p id="rb-plan" class="rb-plan" hidden></p>
           <div id="rb-dice" class="rb-dice" role="group" aria-label="주사위"></div>
           <p id="rb-message" class="rb-message" aria-live="polite"></p>
           <div class="rb-actions">
@@ -187,7 +190,7 @@ root.innerHTML = `
           <ol id="rb-history" class="rb-history"></ol>
           <div id="rb-result" class="yacht-result" hidden></div>
           <button id="rb-new" class="puzzle-ranking-open" type="button">새 게임</button>
-          <h3 class="yacht-records-title">🏆 내 최고 기록</h3>
+          <h3 class="yacht-records-title">🏆 내 최고 기록 <small id="rb-versus" class="rb-versus"></small></h3>
           <ol id="rb-record-list" class="puzzle-rank-list"></ol>
         </section>
         <section id="ox-panel" class="menu-panel ox-view" aria-labelledby="ox-title" hidden>
@@ -3098,10 +3101,18 @@ document.addEventListener('keydown', (event) => {
   else if (event.key === 'ArrowLeft') { event.preventDefault(); answerOxChoice(false) }
 })
 
-// ---- 롤 오어 버스트 (게임/퍼즐) ----
-let rbState: RbState = newRbState()
+// ---- 롤 오어 버스트 vs AI (게임/퍼즐) ----
+type RbTurn = 'player' | 'ai' | 'between' // between: 두 쪽 다 이번 라운드를 마쳤고 다음 라운드를 기다리는 중
+let rbState: RbState = newRbState() // 내 상태
+let rbAi: RbState = newRbState() // AI 상태
+let rbTurn: RbTurn = 'player'
+let rbAiPlan: AiPlan | null = null
 let rbRolling = false
-let rbRollTimer: number | null = null
+let rbTimer: number | null = null // 주사위 굴림 연출 / AI 진행용 (한 번에 하나만 돈다)
+let rbRecorded: { rank: number | null; outcome: 'win' | 'draw' | 'loss' } | null = null
+
+const RB_AI_PAUSE = 1000
+const rbRoundEnded = (state: RbState) => state.phase === 'busted' || state.phase === 'banked' || state.phase === 'over'
 
 function loadRbRecords(): RbRecord[] {
   try { return normalizeRbRecords(JSON.parse(localStorage.getItem(RB_RECORD_KEY) ?? '[]')) } catch { return [] }
@@ -3109,8 +3120,13 @@ function loadRbRecords(): RbRecord[] {
 function saveRbRecords(list: RbRecord[]) {
   try { localStorage.setItem(RB_RECORD_KEY, JSON.stringify(list)) } catch { /* 이번 기록만 저장하지 못한다. */ }
 }
+function loadRbVersus(): RbVersus {
+  try { return normalizeRbVersus(JSON.parse(localStorage.getItem(RB_VERSUS_KEY) ?? 'null')) } catch { return normalizeRbVersus(null) }
+}
 function renderRbRecords() {
   const list = loadRbRecords()
+  const versus = loadRbVersus()
+  $('#rb-versus').textContent = versus.win + versus.draw + versus.loss > 0 ? `AI 전적 ${versus.win}승 ${versus.draw}무 ${versus.loss}패` : ''
   $('#rb-record-list').replaceChildren(...(list.length ? list.map((item, index) => {
     const li = document.createElement('li')
     const date = new Date(item.at)
@@ -3128,11 +3144,20 @@ function drawRbDie(value: number | null): HTMLElement {
   }
   return die
 }
+const signed = (n: number) => (n > 0 ? `+${n}` : String(n))
+
 function renderRollBust() {
-  const state = rbState
-  $('#rb-round').textContent = `${state.round} / ${RB_ROUNDS}`
+  const mine = rbTurn === 'player'
+  // 지금 화면에 보여 줄 쪽: 내 차례(와 AI가 첫 굴림을 하기 전의 잠깐)에는 내 주사위, 그 밖에는 AI의 주사위
+  const viewPlayer = mine || (rbTurn === 'ai' && rbAi.phase === 'start')
+  const state = viewPlayer ? rbState : rbAi
+  const gameOver = rbState.phase === 'over' && rbAi.phase === 'over' && rbTurn === 'between'
+  $('#rb-round').textContent = `${rbState.round} / ${RB_ROUNDS}`
   $('#rb-round-score').textContent = String(state.roundScore)
-  $('#rb-total').textContent = String(state.total)
+  $('#rb-total').textContent = String(rbState.total)
+  $('#rb-ai-total').textContent = String(rbAi.total)
+  $('#rb-turn').textContent = gameOver ? '게임 종료' : mine ? '🙋 내 차례' : rbTurn === 'ai' ? '🤖 AI 차례' : '🤖 AI 차례가 끝났어요'
+  $('#rb-turn').className = `rb-turn ${mine ? 'is-me' : 'is-ai'}`
   const bust = $('#rb-bust')
   if (state.bustNumber === null) bust.textContent = '첫 굴림의 합이 이번 라운드의 BUST 번호가 돼요.'
   else {
@@ -3140,78 +3165,124 @@ function renderRollBust() {
     bust.innerHTML = `BUST 번호 <b>${state.bustNumber}</b><small>이 합이 나오면 BUST · 확률 ${ways}/36 (${Math.round((ways / 36) * 100)}%)</small>`
   }
   bust.classList.toggle('is-set', state.bustNumber !== null)
+  const plan = $('#rb-plan')
+  plan.hidden = mine || !rbAiPlan
+  if (rbAiPlan) plan.textContent = `🤖 AI 계획: 기본 ${rbAiPlan.base}번 ${signed(rbAiPlan.adjust)}(점수 차 ${signed(rbAiPlan.gap)}) → ${rbAiPlan.rolls}번 굴리고 저장`
   $('#rb-dice').replaceChildren(drawRbDie(state.dice ? state.dice[0] : null), drawRbDie(state.dice ? state.dice[1] : null))
   const sum = state.dice ? state.dice[0] + state.dice[1] : 0
   const last = state.results[state.results.length - 1]
-  let message = '주사위를 굴려 BUST 번호를 정하세요.'
-  if (state.phase === 'play' && state.rolls === 0) message = `합 ${sum}! 이 숫자가 이번 라운드의 BUST 번호예요. 계속 굴려 점수를 모으세요.`
-  else if (state.phase === 'play') message = `합 ${sum} → +${sum}점! 더 굴릴까요, 저장할까요?`
-  else if (state.phase === 'busted' || (state.phase === 'over' && last?.outcome === 'bust')) message = `💥 BUST! 합 ${sum}이 나와 이번 라운드 점수 ${last?.lost ?? 0}점을 잃었어요.`
-  else if (state.phase === 'banked' || (state.phase === 'over' && last?.outcome === 'bank')) message = `✅ ${last?.points ?? 0}점을 저장했어요.`
+  const who = viewPlayer ? '' : 'AI: '
+  let message = viewPlayer ? '주사위를 굴려 BUST 번호를 정하세요.' : 'AI가 주사위를 굴리고 있어요…'
+  if (state.phase === 'play' && state.rolls === 0 && state.dice) message = `${who}합 ${sum}! 이 숫자가 BUST 번호예요.`
+  else if (state.phase === 'play' && state.dice) message = viewPlayer ? `합 ${sum} → +${sum}점! 더 굴릴까요, 저장할까요?` : `AI: 합 ${sum} → +${sum}점`
+  else if (last && last.round === state.round && last.outcome === 'bust') message = viewPlayer ? `💥 BUST! 합 ${sum}이 나와 이번 라운드 점수 ${last.lost}점을 잃었어요.` : `💥 AI가 BUST! 합 ${sum}이 나와 ${last.lost}점을 잃었어요.`
+  else if (last && last.round === state.round && last.outcome === 'bank') message = viewPlayer ? `✅ ${last.points}점을 저장했어요.` : `✅ AI가 ${last.points}점을 저장했어요.`
   $('#rb-message').textContent = message
-  $('#rb-message').classList.toggle('is-bust', last?.outcome === 'bust' && (state.phase === 'busted' || state.phase === 'over'))
+  $('#rb-message').classList.toggle('is-bust', !!last && last.round === state.round && last.outcome === 'bust' && rbRoundEnded(state))
   const roll = $('#rb-roll') as HTMLButtonElement
   const bank = $('#rb-bank') as HTMLButtonElement
-  roll.textContent = state.phase === 'start' ? '🎲 굴려서 BUST 번호 정하기' : state.phase === 'play' ? '🎲 한 번 더 굴리기' : state.phase === 'over' ? '게임 끝' : `다음 라운드 (${state.round + 1}/${RB_ROUNDS})`
-  roll.disabled = rbRolling || state.phase === 'over'
-  bank.hidden = !(state.phase === 'play')
-  bank.disabled = rbRolling || !canBank(state)
-  bank.textContent = canBank(state) ? `저장하기 (+${state.roundScore}점)` : '저장하기'
-  $('#rb-history').replaceChildren(...state.results.map((result) => {
+  if (mine) {
+    roll.textContent = rbState.phase === 'start' ? '🎲 굴려서 BUST 번호 정하기' : '🎲 한 번 더 굴리기'
+    roll.disabled = rbRolling || !canRoll(rbState)
+  } else if (rbTurn === 'ai') { roll.textContent = '🤖 AI가 굴리는 중…'; roll.disabled = true }
+  else { roll.textContent = gameOver ? '게임 끝' : `다음 라운드 (${rbState.round + 1}/${RB_ROUNDS})`; roll.disabled = gameOver }
+  bank.hidden = !(mine && rbState.phase === 'play')
+  bank.disabled = rbRolling || !canBank(rbState)
+  bank.textContent = canBank(rbState) ? `저장하기 (+${rbState.roundScore}점)` : '저장하기'
+  const outcomeText = (result: RbState['results'][number] | undefined) => (!result ? '…' : result.outcome === 'bust' ? `💥${result.bustNumber}(-${result.lost})` : `✅+${result.points}`)
+  $('#rb-history').replaceChildren(...rbState.results.map((result, index) => {
     const li = document.createElement('li')
+    const aiResult = rbAi.results[index]
     li.className = result.outcome === 'bust' ? 'is-bust' : 'is-bank'
-    li.textContent = result.outcome === 'bust' ? `${result.round}R 💥 BUST ${result.bustNumber} (-${result.lost})` : `${result.round}R ✅ +${result.points}`
+    li.textContent = `${result.round}R 나 ${outcomeText(result)} · AI ${outcomeText(aiResult)}`
     return li
   }))
-  const result = $('#rb-result')
-  if (state.phase === 'over') {
-    const added = rbRecorded
-    result.hidden = false
-    result.replaceChildren(Object.assign(document.createElement('strong'), { textContent: `최종 점수 ${state.total}점` }), document.createElement('br'), document.createTextNode(added?.rank ? `🏆 내 기록 ${added.rank}위!` : state.total === 0 ? '이번엔 점수를 못 모았어요.' : `${RB_ROUNDS}라운드 완료!`))
-  } else result.hidden = true
+  const resultBox = $('#rb-result')
+  if (gameOver && rbRecorded) {
+    const title = rbRecorded.outcome === 'win' ? '🎉 승리!' : rbRecorded.outcome === 'loss' ? '😢 패배' : '🤝 무승부'
+    resultBox.hidden = false
+    resultBox.replaceChildren(Object.assign(document.createElement('strong'), { textContent: `${title} ${rbState.total} : ${rbAi.total}` }), document.createElement('br'), document.createTextNode(rbRecorded.rank ? `🏆 내 점수 ${rbState.total}점, 기록 ${rbRecorded.rank}위!` : `내 점수 ${rbState.total}점`))
+  } else resultBox.hidden = true
 }
-let rbRecorded: { rank: number | null } | null = null
+function clearRbTimer() {
+  if (rbTimer !== null) window.clearTimeout(rbTimer)
+  rbTimer = null
+  rbRolling = false
+}
 function openRollBust() {
-  rbState = newRbState(); rbRecorded = null; rbRolling = false
+  clearRbTimer()
+  rbState = newRbState(); rbAi = newRbState(); rbTurn = 'player'; rbAiPlan = null; rbRecorded = null
   renderRbRecords(); renderRollBust()
   showHomeSubview('rollbust')
   window.scrollTo({ top: 0 })
 }
-function rbRollAction() {
-  if (rbRolling) return
-  if (rbState.phase === 'busted' || rbState.phase === 'banked') { rbState = nextRoundRb(rbState) ?? rbState; renderRollBust(); return }
-  if (!canRoll(rbState)) return
-  const next = rollRb(rbState)
-  if (!next) return
-  rbRolling = true
-  renderRollBust() // 굴러가는 동안 흔들림만 보여 준다 (이전 눈을 잠깐 그대로 두고 흔든다)
-  if (rbRollTimer !== null) window.clearTimeout(rbRollTimer)
-  rbRollTimer = window.setTimeout(() => {
-    rbRolling = false; rbRollTimer = null
-    rbState = next
-    finishRbIfOver()
-    renderRollBust()
-  }, 450)
+function afterRbPlayerMove() {
+  if (!rbRoundEnded(rbState)) { renderRollBust(); return }
+  rbTurn = 'ai'; rbAiPlan = null
+  renderRollBust()
+  rbTimer = window.setTimeout(aiStep, RB_AI_PAUSE)
+}
+/** AI 차례를 한 걸음씩 진행한다: 첫 굴림(계획 세우기) → 계획한 횟수만큼 굴림 → 저장. */
+function aiStep() {
+  rbTimer = null
+  if (rbTurn !== 'ai') return
+  if (rbAi.phase === 'start') {
+    const rolled = rollRb(rbAi)
+    if (!rolled) return
+    rbAi = rolled
+    rbAiPlan = aiPlan(rolled.bustNumber!, rbState.total - rbAi.total) // 점수 차 = 내 총점 - AI 총점
+  } else if (rbAi.phase === 'play' && rbAiPlan) {
+    const next = aiShouldBank(rbAi, rbAiPlan) ? bankRb(rbAi) : rollRb(rbAi)
+    if (!next) return
+    rbAi = next
+  }
+  if (rbRoundEnded(rbAi)) { rbTurn = 'between'; finishRbIfOver(); renderRollBust(); return }
+  renderRollBust()
+  rbTimer = window.setTimeout(aiStep, RB_AI_PAUSE)
 }
 function finishRbIfOver() {
-  if (rbState.phase !== 'over' || rbRecorded) return
+  if (rbState.phase !== 'over' || rbAi.phase !== 'over' || rbRecorded) return
+  const outcome = rbOutcome(rbState.total, rbAi.total)
+  let rank: number | null = null
   if (rbState.total > 0) {
     const added = addRbRecord(loadRbRecords(), { score: rbState.total, at: new Date().toISOString() })
     saveRbRecords(added.list)
-    rbRecorded = { rank: added.rank }
-  } else rbRecorded = { rank: null }
+    rank = added.rank
+  }
+  const versus = loadRbVersus()
+  versus[outcome] += 1
+  try { localStorage.setItem(RB_VERSUS_KEY, JSON.stringify(versus)) } catch { /* 전적만 저장하지 못한다. */ }
+  rbRecorded = { rank, outcome }
   renderRbRecords()
 }
+function rbRollAction() {
+  if (rbRolling) return
+  if (rbTurn === 'between') {
+    const mineNext = nextRoundRb(rbState); const aiNext = nextRoundRb(rbAi)
+    if (!mineNext || !aiNext) return
+    rbState = mineNext; rbAi = aiNext; rbTurn = 'player'; rbAiPlan = null
+    renderRollBust(); return
+  }
+  if (rbTurn !== 'player' || !canRoll(rbState)) return
+  const next = rollRb(rbState)
+  if (!next) return
+  rbRolling = true
+  renderRollBust() // 굴러가는 동안은 이전 눈을 흔들어 보여 준다
+  rbTimer = window.setTimeout(() => {
+    rbRolling = false; rbTimer = null
+    rbState = next
+    afterRbPlayerMove()
+  }, 450)
+}
 $('#quiz-rollbust').addEventListener('click', openRollBust)
-$('#rb-back').addEventListener('click', () => { if (rbRollTimer !== null) window.clearTimeout(rbRollTimer); rbRolling = false; showHomeSubview('games') })
+$('#rb-back').addEventListener('click', () => { clearRbTimer(); rbTurn = 'between'; showHomeSubview('games') })
 $('#rb-roll').addEventListener('click', rbRollAction)
 $('#rb-bank').addEventListener('click', () => {
-  if (rbRolling) return
+  if (rbRolling || rbTurn !== 'player') return
   const next = bankRb(rbState)
   if (!next) return
   rbState = next
-  finishRbIfOver()
-  renderRollBust()
+  afterRbPlayerMove()
 })
 $('#rb-new').addEventListener('click', openRollBust)
 
