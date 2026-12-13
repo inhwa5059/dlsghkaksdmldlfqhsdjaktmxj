@@ -15,6 +15,8 @@ import { OX_MIN_WORDS, OX_PENALTY_SECONDS, OX_RECORD_KEY, OX_SECONDS, addOxRecor
 import type { OxQuestion, OxRecord, OxSession, OxWord } from './ox-quiz'
 import { RB_RECORD_KEY, RB_ROUNDS, RB_VERSUS_KEY, addRbRecord, aiPlan, aiShouldBank, bankRb, canBank, canRoll, newRbState, nextRoundRb, normalizeRbRecords, normalizeRbVersus, rbOutcome, rollRb, sumWays } from './roll-or-bust'
 import type { AiPlan, RbRecord, RbState, RbVersus } from './roll-or-bust'
+import { PS_CELLS, PS_GAME_KEY, PS_HANDS, PS_RANK_LABELS, PS_RECORD_KEY, PS_RECORD_LIMIT, PS_SIZE, PS_SUITS, addPsRecord, cardLabel, cardOf, currentCard, handInfo, isPsOver, lineResults, newPsState, normalizePsRecords, normalizePsState, placeCard, totalPsScore } from './poker-square'
+import type { LineResult, PsRecord, PsState } from './poker-square'
 import { LAST_BACKUP_KEY, createFullBackup, parseFullBackup, restoreFullBackup } from './backup'
 import { EXAM_DAILY_LIMIT, EXAM_KEY, EXAM_MINUTES, EXAM_QUESTIONS, buildExamChart, emptyExamStore, formatExamDate, loadExamStore, saveExamStore } from './exam'
 import type { ExamStore } from './exam'
@@ -166,6 +168,7 @@ root.innerHTML = `
             <button id="quiz-yacht" class="menu-option" type="button"><span>🎲</span><strong>요트 다이스</strong></button>
             <button id="quiz-mines" class="menu-option" type="button"><span>💣</span><strong>지뢰찾기</strong></button>
             <button id="quiz-rollbust" class="menu-option" type="button"><span>💥</span><strong>롤 오어 버스트</strong></button>
+            <button id="quiz-pokersq" class="menu-option" type="button"><span>🃏</span><strong>포커 스퀘어</strong></button>
           </div>
         </section>
         <section id="rollbust-panel" class="menu-panel rb-view" aria-labelledby="rb-title" hidden>
@@ -192,6 +195,28 @@ root.innerHTML = `
           <button id="rb-new" class="puzzle-ranking-open" type="button">새 게임</button>
           <h3 class="yacht-records-title">🏆 내 최고 기록 <small id="rb-versus" class="rb-versus"></small></h3>
           <ol id="rb-record-list" class="puzzle-rank-list"></ol>
+        </section>
+        <section id="pokersq-panel" class="menu-panel ps-view" aria-labelledby="ps-title" hidden>
+          <button id="ps-back" class="back-button" type="button">← 게임/퍼즐</button>
+          <h2 id="ps-title">🃏 포커 스퀘어</h2>
+          <p class="subtitle">카드를 한 장씩 뽑아 5×5 칸 중 빈 곳에 놓아요. <b>가로 5줄 · 세로 5줄 · 대각선 2줄</b>이 포커 족보가 되면 점수를 얻어요. 한 번 놓은 카드는 옮길 수 없으니 신중하게!</p>
+          <div class="ps-status">
+            <div class="ps-next"><small>이번 카드</small><div id="ps-next" class="ps-card" aria-live="polite"></div></div>
+            <div><small>남은 카드</small><strong id="ps-left">25</strong></div>
+            <div><small>점수</small><strong id="ps-total">0</strong></div>
+          </div>
+          <div id="ps-board" class="ps-board" role="group" aria-label="5×5 카드판"></div>
+          <div id="ps-diags" class="ps-diags"></div>
+          <p id="ps-message" class="rb-message" aria-live="polite"></p>
+          <div id="ps-result" class="yacht-result" hidden></div>
+          <button id="ps-new" class="puzzle-ranking-open" type="button">새 게임</button>
+          <details class="ps-table">
+            <summary>족보 점수표</summary>
+            <ul id="ps-hand-table"></ul>
+            <p>A는 A-2-3-4-5 와 10-J-Q-K-A 모두 스트레이트로 쳐요. 5장이 다 찬 줄만 점수가 돼요.</p>
+          </details>
+          <h3 class="yacht-records-title">🏆 내 최고 기록</h3>
+          <ol id="ps-record-list" class="puzzle-rank-list"></ol>
         </section>
         <section id="ox-panel" class="menu-panel ox-view" aria-labelledby="ox-title" hidden>
           <button id="ox-back" class="back-button" type="button">← 퀴즈 선택</button>
@@ -428,6 +453,7 @@ const yachtPanel = $('#yacht-panel')
 const minesPanel = $('#mines-panel')
 const oxPanel = $('#ox-panel')
 const rbPanel = $('#rollbust-panel')
+const psPanel = $('#pokersq-panel')
 const examPanel = $('#exam-panel')
 const reviewModes = $('#review-modes')
 const dailyCalendarGrid = $('#daily-calendar-grid') as HTMLDivElement
@@ -1490,7 +1516,7 @@ function renderMonthlyCalendar() {
   dailyCalendarGrid.replaceChildren(...blanks, ...cells)
 }
 
-function showHomeSubview(view: 'quiz' | 'games' | 'review' | 'listening' | 'exam' | 'stats' | 'puzzle' | 'yacht' | 'mines' | 'ox' | 'rollbust') {
+function showHomeSubview(view: 'quiz' | 'games' | 'review' | 'listening' | 'exam' | 'stats' | 'puzzle' | 'yacht' | 'mines' | 'ox' | 'rollbust' | 'pokersq') {
   homeMenu.hidden = true
   homeGoal.hidden = true
   jlptDday.hidden = true
@@ -1503,8 +1529,9 @@ function showHomeSubview(view: 'quiz' | 'games' | 'review' | 'listening' | 'exam
   minesPanel.hidden = view !== 'mines'
   oxPanel.hidden = view !== 'ox'
   rbPanel.hidden = view !== 'rollbust'
+  psPanel.hidden = view !== 'pokersq'
   if (view !== 'ox') stopOxTimer()
-  $('#subview-back').hidden = view === 'puzzle' || view === 'yacht' || view === 'mines' || view === 'ox' || view === 'rollbust' // 게임 화면은 자체 '← 게임/퍼즐' 버튼을 쓴다
+  $('#subview-back').hidden = view === 'puzzle' || view === 'yacht' || view === 'mines' || view === 'ox' || view === 'rollbust' || view === 'pokersq' // 게임 화면은 자체 '← 게임/퍼즐' 버튼을 쓴다
   reviewModes.hidden = view !== 'review'
   listeningModes.hidden = view !== 'listening'
   examPanel.hidden = view !== 'exam'
@@ -2314,7 +2341,7 @@ function showListeningMenu() { goHome(); showHomeSubview('listening') }
 
 function goHome() {
   home.hidden = false; study.hidden = true; quiz.hidden = true; scopeView.hidden = true; settingsView.hidden = true; storyView.hidden = true; jpopView.hidden = true; radioView.hidden = true; scriptView.hidden = true; achievementsView.hidden = true; scripts.stop()
-  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; gameModes.hidden = true; oxPanel.hidden = true; rbPanel.hidden = true; stopOxTimer(); puzzlePanel.hidden = true; yachtPanel.hidden = true; minesPanel.hidden = true; leavePuzzle(); stopMinesTimer(); reviewModes.hidden = true; listeningModes.hidden = true; examPanel.hidden = true
+  homeMenu.hidden = false; homeSubview.hidden = true; quizModes.hidden = true; gameModes.hidden = true; oxPanel.hidden = true; rbPanel.hidden = true; psPanel.hidden = true; stopOxTimer(); puzzlePanel.hidden = true; yachtPanel.hidden = true; minesPanel.hidden = true; leavePuzzle(); stopMinesTimer(); reviewModes.hidden = true; listeningModes.hidden = true; examPanel.hidden = true
   homeGoal.hidden = false; jlptDday.hidden = false; learningDashboard.hidden = true
   setActiveNav('nav-home')
   const now = new Date(); calendarMonth = new Date(now.getFullYear(), now.getMonth(), 1)
@@ -3285,6 +3312,134 @@ $('#rb-bank').addEventListener('click', () => {
   afterRbPlayerMove()
 })
 $('#rb-new').addEventListener('click', openRollBust)
+
+// ---- 포커 스퀘어 ----
+let psState: PsState = newPsState()
+let psLast: number | null = null // 방금 카드를 놓은 칸
+let psMessage = ''
+let psRecorded: { rank: number | null } | null = null
+
+function loadPsRecords(): PsRecord[] {
+  try { return normalizePsRecords(JSON.parse(localStorage.getItem(PS_RECORD_KEY) ?? '[]')) } catch { return [] }
+}
+function savePsGame() { // 진행 중인 게임은 나갔다 와도 이어서 한다
+  try {
+    if (isPsOver(psState)) localStorage.removeItem(PS_GAME_KEY)
+    else localStorage.setItem(PS_GAME_KEY, JSON.stringify(psState))
+  } catch { /* 이어하기만 되지 않는다. */ }
+}
+function loadPsGame(): PsState {
+  try { return normalizePsState(JSON.parse(localStorage.getItem(PS_GAME_KEY) ?? 'null')) ?? newPsState() } catch { return newPsState() }
+}
+function renderPsRecords() {
+  const list = loadPsRecords()
+  $('#ps-record-list').replaceChildren(...(list.length ? list.map((item, index) => {
+    const li = document.createElement('li')
+    const date = new Date(item.at)
+    const when = Number.isNaN(date.getTime()) ? '' : `${date.getMonth() + 1}/${date.getDate()}`
+    li.innerHTML = `<span class="rank-n">${index + 1}</span><span class="rank-time">${item.score}점</span><span class="rank-date">${when}</span>`
+    return li
+  }) : [Object.assign(document.createElement('li'), { className: 'rank-empty', textContent: '아직 기록이 없어요.' })]))
+}
+function psFace(id: number): HTMLElement {
+  const card = cardOf(id)
+  const face = document.createElement('span')
+  face.className = `ps-face${card.suit === 1 || card.suit === 2 ? ' is-red' : ''}`
+  face.append(Object.assign(document.createElement('b'), { textContent: PS_RANK_LABELS[card.rank] }), Object.assign(document.createElement('i'), { textContent: PS_SUITS[card.suit] }))
+  return face
+}
+/** 줄의 족보·점수 칸: 5장이 차면 족보와 점수, 덜 찼으면 지금까지 만들어진 같은 숫자 족보를 흐리게 보여 준다. */
+function psScoreCell(result: LineResult | null, tag = 'div', prefix = ''): HTMLElement {
+  const cell = document.createElement(tag)
+  cell.className = 'ps-score'
+  if (prefix) cell.append(Object.assign(document.createElement('span'), { className: 'ps-score-name', textContent: prefix }))
+  if (!result || !result.hand) { cell.classList.add('is-empty'); if (result) cell.append('–'); return cell }
+  const info = handInfo(result.hand)
+  cell.append(Object.assign(document.createElement('b'), { textContent: info.label }))
+  if (result.complete) {
+    cell.classList.add('is-complete')
+    if (info.points === 0) cell.classList.add('is-zero')
+    if (info.points >= 20) cell.classList.add('is-high')
+    cell.append(Object.assign(document.createElement('em'), { textContent: `+${info.points}` }))
+  } else cell.classList.add('is-partial')
+  return cell
+}
+function renderPokerSquare() {
+  const over = isPsOver(psState)
+  const results = lineResults(psState)
+  const byId = new Map(results.map((result) => [result.line.id, result]))
+  const total = totalPsScore(psState)
+  const current = currentCard(psState)
+  $('#ps-left').textContent = String(PS_CELLS - psState.placed)
+  $('#ps-total').textContent = String(total)
+  $('#ps-next').replaceChildren(...(current === null ? [Object.assign(document.createElement('span'), { className: 'ps-end', textContent: '끝' })] : [psFace(current)]))
+  $('#ps-next').classList.toggle('is-blank', current === null)
+
+  const nodes: HTMLElement[] = []
+  for (let row = 0; row < PS_SIZE; row += 1) {
+    for (let col = 0; col < PS_SIZE; col += 1) {
+      const cell = row * PS_SIZE + col
+      const id = psState.grid[cell]
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = `ps-cell${id !== null ? ' has-card' : ''}${psLast === cell ? ' is-last' : ''}`
+      button.dataset.psCell = String(cell)
+      button.disabled = id !== null || over
+      button.setAttribute('aria-label', id !== null ? `${row + 1}행 ${col + 1}열 ${cardLabel(id)}` : `${row + 1}행 ${col + 1}열 빈 칸${current !== null ? `, ${cardLabel(current)} 놓기` : ''}`)
+      if (id !== null) button.append(psFace(id))
+      nodes.push(button)
+    }
+    nodes.push(psScoreCell(byId.get(`row${row}`)!))
+  }
+  for (let col = 0; col < PS_SIZE; col += 1) nodes.push(psScoreCell(byId.get(`col${col}`)!))
+  nodes.push(Object.assign(document.createElement('div'), { className: 'ps-corner' }))
+  $('#ps-board').replaceChildren(...nodes)
+  $('#ps-diags').replaceChildren(psScoreCell(byId.get('diagDown')!, 'div', '↘ 대각선'), psScoreCell(byId.get('diagUp')!, 'div', '↗ 대각선'))
+
+  $('#ps-message').textContent = over ? '모든 칸을 채웠어요!' : psMessage || (psState.placed === 0 ? '빈 칸을 눌러 카드를 놓아 보세요.' : '다음 카드를 놓을 빈 칸을 골라 주세요.')
+  const resultBox = $('#ps-result')
+  if (over && psRecorded) {
+    resultBox.hidden = false
+    resultBox.textContent = `🎉 최종 ${total}점 · ${psRecorded.rank ? `🏆 ${psRecorded.rank}위!` : `최고 기록 ${PS_RECORD_LIMIT}위 안에는 들지 못했어요.`}`
+  } else resultBox.hidden = true
+}
+function startPokerSquare(fresh: boolean) {
+  psState = fresh ? newPsState() : loadPsGame()
+  psLast = null; psMessage = ''; psRecorded = null
+  savePsGame(); renderPsRecords(); renderPokerSquare()
+}
+function openPokerSquare() { startPokerSquare(false); showHomeSubview('pokersq'); window.scrollTo({ top: 0 }) }
+function placePsCard(cell: number) {
+  const next = placeCard(psState, cell)
+  if (!next) return
+  const wasComplete = new Set(lineResults(psState).filter((result) => result.complete).map((result) => result.line.id))
+  const done = lineResults(next).filter((result) => result.complete && !wasComplete.has(result.line.id))
+  psState = next; psLast = cell
+  psMessage = done.map((result) => { const info = handInfo(result.hand!); return `${result.line.label} ${info.label}${info.points ? ` +${info.points}` : ''}` }).join(' · ')
+  if (isPsOver(psState)) {
+    const score = totalPsScore(psState)
+    const added = addPsRecord(loadPsRecords(), { score, at: new Date().toISOString() })
+    try { localStorage.setItem(PS_RECORD_KEY, JSON.stringify(added.list)) } catch { /* 이번 기록만 저장하지 못한다. */ }
+    psRecorded = { rank: added.rank }
+    renderPsRecords()
+  }
+  savePsGame(); renderPokerSquare()
+}
+$('#ps-hand-table').replaceChildren(...PS_HANDS.map((hand) => {
+  const li = document.createElement('li')
+  li.append(Object.assign(document.createElement('span'), { textContent: hand.label }), Object.assign(document.createElement('strong'), { textContent: `${hand.points}점` }))
+  return li
+}))
+$('#quiz-pokersq').addEventListener('click', openPokerSquare)
+$('#ps-back').addEventListener('click', () => showHomeSubview('games'))
+$('#ps-board').addEventListener('click', (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-ps-cell]')
+  if (button && !button.disabled) placePsCard(Number(button.dataset.psCell))
+})
+$('#ps-new').addEventListener('click', () => {
+  if (!isPsOver(psState) && psState.placed > 0 && !window.confirm('진행 중인 게임을 버리고 새로 시작할까요?')) return
+  startPokerSquare(true)
+})
 
 function openMines() { startMinesGame(minesLevel); showHomeSubview('mines'); window.scrollTo({ top: 0 }) }
 

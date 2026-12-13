@@ -907,3 +907,54 @@ a.menu-option:hover{border-color:#9fbea3}
 :root[data-theme="dark"] .rb-vs-tag{background:#27304f;color:#aebdf5}
 :root[data-theme="dark"] .rb-plan{background:#252c45;color:#aebdf5}
 :root[data-theme="dark"] .rb-turn.is-ai{color:#aebdf5}
+
+/* ---- 포커 스퀘어 ---- */
+.ps-view .subtitle b{color:var(--green)}
+.ps-status{display:grid;grid-template-columns:auto 1fr 1fr;align-items:end;gap:8px;margin:12px 0 10px}
+.ps-status small{display:block;margin-bottom:3px;color:#81867d;font-size:11px;text-align:center}
+.ps-status>div:not(.ps-next){padding:9px 4px;border:1px solid #e3e9df;border-radius:12px;background:rgba(255,255,255,.8);text-align:center}
+.ps-status strong{font-size:20px;font-variant-numeric:tabular-nums}
+.ps-next{display:grid;justify-items:center}
+.ps-card,.ps-cell{display:grid;place-items:center;aspect-ratio:5/7;border:1.5px solid #cfdccf;border-radius:9px;background:#fff;color:#263326}
+.ps-card{width:58px;border-width:2px;border-color:#d99a38;box-shadow:0 4px 10px rgba(217,154,56,.25)}
+.ps-card.is-blank{border:1.5px dashed #cfdccf;background:#f3f6f0;box-shadow:none;color:#81867d;font-size:13px;font-weight:700}
+.ps-face{display:flex;flex-direction:column;align-items:center;gap:2px;line-height:1}
+.ps-face b{font-size:20px;font-weight:800}
+.ps-face i{font-size:24px;font-style:normal}
+.ps-face.is-red{color:#c0392b}
+.ps-board{display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) 64px;gap:5px;margin:0 0 8px}
+.ps-cell{min-width:0;padding:0;border-style:dashed;background:#f3f6f0;font:inherit;cursor:pointer}
+.ps-cell:not(:disabled):hover,.ps-cell:not(:disabled):active{border-style:solid;border-color:var(--green);background:#e4f1e1}
+.ps-cell.has-card{border-style:solid;background:#fff}
+.ps-cell:disabled{cursor:default;opacity:1}
+.ps-cell.is-last{border-color:#d99a38;box-shadow:0 0 0 2px #f3d9a3}
+.ps-cell .ps-face b{font-size:clamp(15px,5vw,22px)}
+.ps-cell .ps-face i{font-size:clamp(17px,5.6vw,26px)}
+.ps-score{min-width:0;min-height:40px;padding:3px 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border-radius:9px;background:#f3f6f0;color:#a2aa9f;font-size:10px;font-weight:700;line-height:1.2;text-align:center;font-variant-numeric:tabular-nums}
+.ps-score em{font-size:13px;font-style:normal;font-weight:800}
+.ps-score.is-partial{background:#f7f3e6;color:#9a8750}
+.ps-score.is-complete{background:#e4f1e1;color:#2f6b43}
+.ps-score.is-complete.is-zero{background:#eef0eb;color:#8b9488}
+.ps-score.is-complete.is-high{background:#fff2d7;color:#7a5a12}
+.ps-corner{min-width:0}
+.ps-diags{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ps-diags .ps-score{flex-direction:row;flex-wrap:wrap;gap:2px 6px;min-height:38px;padding:6px;font-size:11px}
+.ps-diags .ps-score-name{color:#5d6b5f}
+.ps-table{margin-top:14px;padding:10px 12px;border:1px solid #e3e9df;border-radius:12px;background:rgba(255,255,255,.8);font-size:13px}
+.ps-table summary{font-weight:700;cursor:pointer}
+.ps-table ul{margin:10px 0 6px;padding:0;list-style:none;display:grid;gap:5px}
+.ps-table li{display:flex;justify-content:space-between;gap:8px}
+.ps-table p{margin:6px 0 0;color:#81867d;font-size:12px;line-height:1.5}
+:root[data-theme="dark"] .ps-status>div:not(.ps-next),:root[data-theme="dark"] .ps-table{border-color:#344239;background:#202b24}
+:root[data-theme="dark"] .ps-card,:root[data-theme="dark"] .ps-cell.has-card{border-color:#344239;background:#202b24;color:#e2e9e3}
+:root[data-theme="dark"] .ps-card{border-color:#d99a38}
+:root[data-theme="dark"] .ps-card.is-blank,:root[data-theme="dark"] .ps-cell{border-color:#344239;background:#18211b;color:#a4b0a6}
+:root[data-theme="dark"] .ps-cell:not(:disabled):hover,:root[data-theme="dark"] .ps-cell:not(:disabled):active{border-color:var(--green);background:#24362a}
+:root[data-theme="dark"] .ps-cell.is-last{border-color:#d99a38;box-shadow:0 0 0 2px #5a4721}
+:root[data-theme="dark"] .ps-face.is-red{color:#ff8a7d}
+:root[data-theme="dark"] .ps-score{background:#18211b;color:#7f8c82}
+:root[data-theme="dark"] .ps-score.is-partial{background:#2c2a1d;color:#c9b56d}
+:root[data-theme="dark"] .ps-score.is-complete{background:#24362a;color:#cfe6d3}
+:root[data-theme="dark"] .ps-score.is-complete.is-zero{background:#222b25;color:#8b9a8e}
+:root[data-theme="dark"] .ps-score.is-complete.is-high{background:#3a3020;color:#f0c36b}
+:root[data-theme="dark"] .ps-diags .ps-score-name{color:#a4b0a6}
